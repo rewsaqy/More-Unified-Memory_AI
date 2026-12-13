@@ -478,7 +478,7 @@ jelas alasannya, dapat ditinjau lewat diff, dan tidak merusak "Main Brain"
 
 ## Lisensi
 
-Proyek ini dilisensikan di bawah [Apache License 2.0](LICENSE).
+Proyek ini dilisensikan di bawah [MIT License](LICENSE).
 
 ---
 
