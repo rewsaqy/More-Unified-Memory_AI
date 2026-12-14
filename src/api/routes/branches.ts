@@ -63,7 +63,16 @@ export function registerBranchRoutes(app: Express, db: DatabaseSync): void {
   });
 
   app.delete('/api/branches/:branchId/working-context/:topicKey', (req, res) => {
-    const removed = unstageMemoryChange(db, req.params.branchId, req.params.topicKey);
+    const body = (req.body ?? {}) as { actorIdentity?: unknown; rationale?: unknown };
+    const removed = unstageMemoryChange(db, req.params.branchId, req.params.topicKey, {
+      actorIdentity:
+        typeof body.actorIdentity === 'string'
+          ? body.actorIdentity
+          : typeof req.query.actorIdentity === 'string'
+            ? req.query.actorIdentity
+            : 'human@user',
+      rationale: typeof body.rationale === 'string' ? body.rationale : undefined,
+    });
     res.json({ removed });
   });
 

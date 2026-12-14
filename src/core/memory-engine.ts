@@ -221,13 +221,13 @@ export function getAuditTrail(
   if (branchId) {
     const rows = db
       .prepare(
-        `SELECT * FROM audit_logs WHERE repository_id = ? AND branch_id = ? ORDER BY created_at DESC`
+        `SELECT * FROM audit_logs WHERE repository_id = ? AND branch_id = ? ORDER BY created_at DESC, rowid DESC`
       )
       .all(repoId, branchId) as Record<string, unknown>[];
     return rows.map(mapAuditRow);
   }
   const rows = db
-    .prepare(`SELECT * FROM audit_logs WHERE repository_id = ? ORDER BY created_at DESC`)
+    .prepare(`SELECT * FROM audit_logs WHERE repository_id = ? ORDER BY created_at DESC, rowid DESC`)
     .all(repoId) as Record<string, unknown>[];
   return rows.map(mapAuditRow);
 }

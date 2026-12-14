@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   AIVariant,
@@ -245,6 +246,16 @@ function assertNotLockedByOther(
   }
 }
 
+const STAGE_ACTION: Record<WorkingOperation, string> = {
+  Add: 'STAGE_ADD',
+  Update: 'STAGE_UPDATE',
+  Delete: 'STAGE_DELETE',
+};
+
+function sha256(text: string): string {
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+
 export interface StageChangeInput {
   branchId: string;
   topicKey: string;
@@ -295,6 +306,10 @@ export function stageMemoryChange(
     includeArchived: true,
   });
 
+  const previous = db
+    .prepare(`SELECT operation FROM working_context_changes WHERE branch_id = ? AND topic_key = ?`)
+    .get(branch.id, input.topicKey) as { operation: string } | undefined;
+
   const id = newId('wc');
   const createdAt = nowIso();
   const serialized =
@@ -304,27 +319,51 @@ export function stageMemoryChange(
         : null
       : serializeContent(proposedContent!);
 
-  db.prepare(
-    `INSERT INTO working_context_changes (id, branch_id, memory_id, topic_key, proposed_content, operation, actor_identity, rationale, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(branch_id, topic_key) DO UPDATE SET
-       memory_id = excluded.memory_id,
-       proposed_content = excluded.proposed_content,
-       operation = excluded.operation,
-       actor_identity = excluded.actor_identity,
-       rationale = excluded.rationale,
-       created_at = excluded.created_at`
-  ).run(
-    id,
-    branch.id,
-    existingEffective?.memory_id ?? null,
-    input.topicKey,
-    serialized,
-    input.operation,
-    input.actorIdentity,
-    rationale.value,
-    createdAt
-  );
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `INSERT INTO working_context_changes (id, branch_id, memory_id, topic_key, proposed_content, operation, actor_identity, rationale, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(branch_id, topic_key) DO UPDATE SET
+         memory_id = excluded.memory_id,
+         proposed_content = excluded.proposed_content,
+         operation = excluded.operation,
+         actor_identity = excluded.actor_identity,
+         rationale = excluded.rationale,
+         created_at = excluded.created_at`
+    ).run(
+      id,
+      branch.id,
+      existingEffective?.memory_id ?? null,
+      input.topicKey,
+      serialized,
+      input.operation,
+      input.actorIdentity,
+      rationale.value,
+      createdAt
+    );
+
+    // Fase 3: every stage — including overwriting an existing draft — is audited by the engine.
+    appendAuditLog(db, {
+      repositoryId: branch.repository_id,
+      branchId: branch.id,
+      actionType: STAGE_ACTION[input.operation],
+      actorIdentity: input.actorIdentity,
+      sourceOrigin: branch.name,
+      rationale: rationale.value,
+      diffPayload: {
+        topic_key: input.topicKey,
+        operation: input.operation,
+        replaced_previous_operation: previous?.operation ?? null,
+        content_sha256: serialized === null ? null : sha256(serialized),
+        proposed_content: serialized === null ? null : JSON.parse(serialized),
+      },
+    });
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 
   const row = db
     .prepare(`SELECT * FROM working_context_changes WHERE branch_id = ? AND topic_key = ?`)
@@ -362,15 +401,50 @@ export function listWorkingContext(db: DatabaseSync, branchId: string): AIWorkin
   }));
 }
 
+/**
+ * Discards an uncommitted draft from the AI Working Context and records an
+ * `UNSTAGE` audit event. Working context rows are drafts, not memory, so this
+ * is the one legitimate row deletion (Invariansi 5).
+ */
 export function unstageMemoryChange(
   db: DatabaseSync,
   branchId: string,
-  topicKey: string
+  topicKey: string,
+  options: { actorIdentity?: string; rationale?: string } = {}
 ): boolean {
-  const res = db
-    .prepare(`DELETE FROM working_context_changes WHERE branch_id = ? AND topic_key = ?`)
-    .run(branchId, topicKey);
-  return Number(res.changes) > 0;
+  const branch = getBranch(db, branchId);
+  if (!branch) return false;
+  const existing = db
+    .prepare(`SELECT * FROM working_context_changes WHERE branch_id = ? AND topic_key = ?`)
+    .get(branchId, topicKey) as Record<string, unknown> | undefined;
+  if (!existing) return false;
+
+  const actorIdentity = options.actorIdentity || 'unknown-actor';
+  db.exec('BEGIN');
+  try {
+    db.prepare(`DELETE FROM working_context_changes WHERE id = ?`).run(String(existing.id));
+    appendAuditLog(db, {
+      repositoryId: branch.repository_id,
+      branchId: branch.id,
+      actionType: 'UNSTAGE',
+      actorIdentity,
+      sourceOrigin: branch.name,
+      rationale: guardFreeText(
+        options.rationale || `Unstaged draft '${topicKey}' from AI Working Context`,
+        'rationale'
+      ).value,
+      diffPayload: {
+        topic_key: topicKey,
+        operation: String(existing.operation),
+        content_sha256: existing.proposed_content ? sha256(String(existing.proposed_content)) : null,
+      },
+    });
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return true;
 }
 
 /**
@@ -738,7 +812,12 @@ export function rollbackBranch(
       ).run(input.targetCheckpointId, targetCp.version_label, branch.repository_id);
     }
 
+    const clearedDrafts: string[] = [];
     if (input.clearWorkingContext ?? true) {
+      const drafts = db
+        .prepare(`SELECT topic_key FROM working_context_changes WHERE branch_id = ? ORDER BY topic_key`)
+        .all(branch.id) as Array<{ topic_key: string }>;
+      clearedDrafts.push(...drafts.map((d) => d.topic_key));
       db.prepare(`DELETE FROM working_context_changes WHERE branch_id = ?`).run(branch.id);
     }
 
@@ -753,6 +832,7 @@ export function rollbackBranch(
       diffPayload: {
         from_checkpoint_id: branch.head_checkpoint_id,
         to_checkpoint_id: input.targetCheckpointId,
+        cleared_working_context: clearedDrafts,
       },
     });
 
