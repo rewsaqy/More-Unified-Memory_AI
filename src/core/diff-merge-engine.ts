@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type {
   AtomicMemoryUnit,
   BranchDiffReport,
+  ConflictResolutionOption,
   MemoryCheckpoint,
   MemoryStatus,
   MergeResult,
@@ -22,16 +23,65 @@ import { syncBranchWithMain } from './vcs-engine.ts';
 import {
   appendAuditLog,
   incrementSemverMinor,
+  memoryStateEquals,
   newId,
   nowIso,
   serializeContent,
 } from './utils.ts';
 
+/** Canonical-JSON comparison (Fase 5): key order and lifecycle label never create a diff. */
 function contentEquals(a: AtomicMemoryUnit, b: AtomicMemoryUnit): boolean {
-  return (
-    a.status === b.status &&
-    serializeContent(a.content) === serializeContent(b.content)
-  );
+  return memoryStateEquals(a, b);
+}
+
+/**
+ * The four explicit conflict resolutions. The Combine option keeps the
+ * baseline literal 'Combine / Edit Manual' everywhere (types, engine, REST,
+ * web UI, tests) — one spelling, no alias.
+ */
+export const CONFLICT_RESOLUTION_OPTIONS: readonly ConflictResolutionOption[] = [
+  'Keep Main',
+  'Accept Branch',
+  'Combine / Edit Manual',
+  'Keep Isolated',
+] as const;
+
+const RESOLUTION_LIST = CONFLICT_RESOLUTION_OPTIONS.join(' | ');
+
+function isNonEmptyManualContent(value: unknown): value is Record<string, unknown> | string {
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    return Object.keys(value).length > 0;
+  }
+  return false;
+}
+
+/**
+ * Next Main Brain version: one minor step above the highest label ever used on
+ * Main Brain, so a merge after a rollback never reuses an existing label.
+ */
+function nextMainVersion(db: DatabaseSync, mainBranchId: string, currentVersion: string): string {
+  const labels = (
+    db.prepare(`SELECT version_label FROM checkpoints WHERE branch_id = ?`).all(mainBranchId) as Array<{
+      version_label: string;
+    }>
+  ).map((r) => r.version_label);
+  const parse = (v: string) => /^v?(\d+)\.(\d+)$/.exec(v.trim());
+  let best = currentVersion;
+  let bestParsed = parse(currentVersion);
+  for (const label of labels) {
+    const m = parse(label);
+    if (!m) continue;
+    if (
+      !bestParsed ||
+      Number(m[1]) > Number(bestParsed[1]) ||
+      (Number(m[1]) === Number(bestParsed[1]) && Number(m[2]) > Number(bestParsed[2]))
+    ) {
+      best = label;
+      bestParsed = m;
+    }
+  }
+  return incrementSemverMinor(best);
 }
 
 /**
@@ -158,8 +208,33 @@ export function selectiveMergeToMain(
   db: DatabaseSync,
   input: SelectiveMergeInput
 ): MergeResult {
-  if (!input.selections || input.selections.length === 0) {
+  if (!Array.isArray(input.selections) || input.selections.length === 0) {
     throw new Error('Selective Merge requires at least one selected memory topic.');
+  }
+
+  // Fase 5: validate every selection up front, before anything is written.
+  const seenTopics = new Set<string>();
+  for (const sel of input.selections) {
+    if (!sel || typeof sel.topic_key !== 'string' || sel.topic_key.length === 0) {
+      throw new Error('Each Selective Merge selection requires a non-empty topic_key.');
+    }
+    if (seenTopics.has(sel.topic_key)) {
+      throw new Error(`Topic '${sel.topic_key}' is selected more than once.`);
+    }
+    seenTopics.add(sel.topic_key);
+    if (
+      sel.resolution !== undefined &&
+      !CONFLICT_RESOLUTION_OPTIONS.includes(sel.resolution as ConflictResolutionOption)
+    ) {
+      throw new Error(
+        `Invalid resolution '${String(sel.resolution)}' for '${sel.topic_key}'. Use one of: ${RESOLUTION_LIST}.`
+      );
+    }
+    if (sel.manual_content !== undefined && sel.resolution !== 'Combine / Edit Manual') {
+      throw new Error(
+        `manual_content on '${sel.topic_key}' is only valid with resolution 'Combine / Edit Manual'.`
+      );
+    }
   }
 
   const diffReport = computeBranchDiff(db, input.targetBranchId);
@@ -189,7 +264,7 @@ export function selectiveMergeToMain(
 
     if (diffItem.category === 'Conflict' && !sel.resolution) {
       throw new Error(
-        `Conflict on '${sel.topic_key}' requires explicit resolution: Keep Main | Accept Branch | Combine / Edit Manual | Keep Isolated.`
+        `Conflict on '${sel.topic_key}' requires explicit resolution: ${RESOLUTION_LIST}.`
       );
     }
 
@@ -204,8 +279,10 @@ export function selectiveMergeToMain(
     }
 
     if (sel.resolution === 'Combine / Edit Manual') {
-      if (sel.manual_content === undefined) {
-        throw new Error(`manual_content is required for 'Combine / Edit Manual' on '${sel.topic_key}'.`);
+      if (!isNonEmptyManualContent(sel.manual_content)) {
+        throw new Error(
+          `Non-empty manual_content (text or JSON object) is required for 'Combine / Edit Manual' on '${sel.topic_key}'.`
+        );
       }
       toApply.push({
         topicKey: sel.topic_key,
@@ -237,6 +314,12 @@ export function selectiveMergeToMain(
     });
   }
 
+  if (toApply.length === 0) {
+    throw new Error(
+      `Selective Merge produced no changes (all selections were Keep Main / Keep Isolated); Main Brain stays at ${repo.current_version}.`
+    );
+  }
+
   // Invariansi 4: everything entering Main Brain via merge (including manual edits)
   // passes the Secret Redaction + size guard before the new checkpoint is built.
   const warnings: string[] = [];
@@ -250,7 +333,7 @@ export function selectiveMergeToMain(
   warnings.push(...commitRationale.warnings);
 
   const previousVersion = repo.current_version;
-  const newVersion = incrementSemverMinor(previousVersion);
+  const newVersion = nextMainVersion(db, mainBranch.id, previousVersion);
   const newCheckpointId = newId('cp');
   const createdAt = nowIso();
 

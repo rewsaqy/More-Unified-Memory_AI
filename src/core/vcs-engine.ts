@@ -24,6 +24,7 @@ import {
   deserializeContent,
   getCheckpointLineage,
   mapBranchRow,
+  memoryStateEquals,
   newId,
   nowIso,
   parseJsonSafe,
@@ -815,7 +816,7 @@ export function syncBranchWithMain(
   const baseMap = resolveMainSnapshot(db, branch.repository_id, branch.base_checkpoint_id);
   const mainHeadMap = resolveMainSnapshot(db, branch.repository_id, repo.head_checkpoint_id);
   const branchDeltaMap = resolveMemoriesAtCheckpoint(db, branch.head_checkpoint_id, branch.id);
-  const workingTopics = new Set(listWorkingContext(db, branch.id).map((w) => w.topic_key));
+  const workingMap = new Map(listWorkingContext(db, branch.id).map((w) => [w.topic_key, w]));
 
   // Find topics that changed on Main Brain since branch.base_checkpoint_id
   const mainChangedTopics: string[] = [];
@@ -832,9 +833,26 @@ export function syncBranchWithMain(
     }
   }
 
-  const heldConflicts = mainChangedTopics.filter(
-    (topic) => branchDeltaMap.has(topic) || workingTopics.has(topic)
-  );
+  // Fase 5: a topic Main changed is only a conflict when this branch's own
+  // draft/delta disagrees with Main's new state (Canonical JSON). A branch whose
+  // change was just merged into Main is therefore not held back by itself.
+  const heldConflicts = mainChangedTopics.filter((topic) => {
+    const mainUnit = mainHeadMap.get(topic);
+    const draft = workingMap.get(topic);
+    if (draft) {
+      if (!mainUnit) return true;
+      return !memoryStateEquals(
+        {
+          status: draft.operation === 'Delete' ? 'Archived' : 'Active',
+          content: draft.operation === 'Delete' ? mainUnit.content : (draft.proposed_content ?? ''),
+        },
+        mainUnit
+      );
+    }
+    const deltaUnit = branchDeltaMap.get(topic);
+    if (!deltaUnit) return false;
+    return !mainUnit || !memoryStateEquals(deltaUnit, mainUnit);
+  });
 
   if (heldConflicts.length > 0 && !options.forceAdvanceOnConflict) {
     db.prepare(`UPDATE branches SET pending_sync_conflicts = ? WHERE id = ?`).run(

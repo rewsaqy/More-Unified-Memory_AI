@@ -31,6 +31,22 @@ export function serializeContent(content: Record<string, unknown> | string): str
   return canonicalJsonStringify(content);
 }
 
+/**
+ * Fase 5: two memory states are equal when both are archived-or-live in the
+ * same way and their content is identical in Canonical JSON. The lifecycle
+ * label (`Active` vs `Modified`) is history metadata, not knowledge, so it is
+ * deliberately ignored; key order in objects never matters.
+ */
+export function memoryStateEquals(
+  a: { status: string; content: Record<string, unknown> | string },
+  b: { status: string; content: Record<string, unknown> | string }
+): boolean {
+  const aArchived = a.status === 'Archived';
+  const bArchived = b.status === 'Archived';
+  if (aArchived !== bArchived) return false;
+  return serializeContent(a.content) === serializeContent(b.content);
+}
+
 export function deserializeContent(raw: string): Record<string, unknown> | string {
   try {
     return JSON.parse(raw) as Record<string, unknown> | string;
