@@ -257,8 +257,8 @@ How to run: see README.md (Quick Start, Docker) and docs/OPERATIONS.md.
     node:sqlite ships FTS5).
 
 [x] `mum` launcher (src/cli/; npm `bin` "mum" -> dist/cli/mum.js, built
-    by `npm run build` / prepack; `npm install -g <package>` then `mum`;
-    from a checkout `npm run mum`; not yet published to npm): starts REST API + built web UI on 127.0.0.1:4321 (next free
+    by `npm run build` / prepack; `npm install -g mum-ai` then `mum`;
+    from a checkout `npm run mum`): starts REST API + built web UI on 127.0.0.1:4321 (next free
     port, reuses a running MUM server), always with a bearer token
     generated into <MUM_HOME>/config.json (MUM_HOME default ~/.mum, dir
     0700, file 0600; BRAIN_API_TOKEN overrides), default database

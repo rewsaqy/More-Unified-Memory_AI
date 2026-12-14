@@ -3,6 +3,32 @@
 All notable changes to this project are recorded in this file.
 The format follows Keep a Changelog, and the project is still a prototype.
 
+## [1.0.0] — First npm release (`mum-ai`)
+
+### Changed
+
+- The npm package is named `mum-ai`; the command stays `mum`.
+
+### Fixed
+
+- Rollback from the Lineage View ran on one click and silently discarded
+  uncommitted Working Context drafts; it now asks for confirmation, and both
+  rollback dialogs say how many drafts will be lost. Only checkpoints in the
+  branch's HEAD lineage are offered.
+- Staging a number, boolean or JSON array failed with `400` (and an uncaught
+  error from Quick Stage); such input is now stored as text.
+- Layout: below 1200 px the graph, timeline and inspector were drawn on top
+  of each other. The page now scrolls, the graph scales to fit, and the top
+  bar fits on phones.
+- Switching Main Brain kept the previous repository's branch filters.
+- A rejected token on the sign-in screen gave no feedback; an unreachable
+  server showed the "create your first Main Brain" form; a sign-in link
+  pasted into an open tab was ignored.
+- Slow responses can no longer overwrite the data of a newer selection.
+- The Audit Trail stopped auto-refreshing after 50 events.
+- Removed the made-up "512 KB" memory budget; corrected the storage path in
+  Settings and the source-checkout MCP snippet; added a favicon.
+
 ## [OpenCode Auto Memory] — Unreleased
 
 ### Added

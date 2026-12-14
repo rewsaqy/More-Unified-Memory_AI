@@ -78,6 +78,11 @@ export const App: React.FC = () => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextToastId = useRef(1);
   const activeRepoIdRef = useRef<string | null>(null);
+  // Sequence numbers so a slow, older response never overwrites a newer one.
+  const overviewSeq = useRef(0);
+  const detailSeq = useRef(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [signInError, setSignInError] = useState<string | null>(null);
 
   const pushToast = useCallback((tone: ToastItem['tone'], message: string) => {
     const id = nextToastId.current++;
@@ -129,8 +134,11 @@ export const App: React.FC = () => {
   }, []);
 
   const loadOverview = useCallback(async (requestedRepoId?: string) => {
+    const seq = ++overviewSeq.current;
     const { repositories: repoList } = await api.listRepositories();
+    if (seq !== overviewSeq.current) return;
     setAuthError(false);
+    setLoadError(null);
     setRepositories(repoList);
 
     const preferredId = requestedRepoId ?? activeRepoIdRef.current ?? undefined;
@@ -149,6 +157,7 @@ export const App: React.FC = () => {
     }
 
     const data = await api.getOverview(targetRepoId);
+    if (seq !== overviewSeq.current) return;
     activeRepoIdRef.current = data.repository.id;
     setOverview(data);
     setSelectedBranchId((prev) => {
@@ -160,6 +169,7 @@ export const App: React.FC = () => {
   }, []);
 
   const loadBranchDetails = useCallback(async (branchId: string) => {
+    const seq = ++detailSeq.current;
     if (!branchId) {
       setMemories([]);
       setWorkingChanges([]);
@@ -169,25 +179,35 @@ export const App: React.FC = () => {
       api.getMemories(branchId),
       api.getWorkingContext(branchId),
     ]);
+    if (seq !== detailSeq.current) return;
     setMemories(memRes.memories);
     setWorkingChanges(wcRes.changes);
   }, []);
 
-  useEffect(() => {
-    checkHealth();
-    loadOverview().catch((err) => {
+  const loadInitial = useCallback(async () => {
+    setLoadError(null);
+    void checkHealth();
+    try {
+      await loadOverview();
+    } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthError(true);
       } else {
-        setOnboardingError(err instanceof Error ? err.message : String(err));
-        notifyError(err);
+        setLoadError(err instanceof Error ? err.message : String(err));
       }
       setReposLoaded(true);
-    });
-  }, [checkHealth, loadOverview, notifyError]);
+    }
+  }, [checkHealth, loadOverview]);
+
+  useEffect(() => {
+    void loadInitial();
+  }, [loadInitial]);
 
   useEffect(() => {
     if (!selectedBranchId) return;
+    // Never show the previous branch's memories under the new branch's name.
+    setMemories([]);
+    setWorkingChanges([]);
     loadBranchDetails(selectedBranchId).catch(notifyError);
   }, [selectedBranchId, loadBranchDetails, notifyError]);
 
@@ -402,12 +422,18 @@ export const App: React.FC = () => {
       setApiToken(inlineToken.trim());
       setInlineToken('');
       setHasToken(true);
-      setAuthError(false);
-      setOnboardingError(null);
+      setSignInError(null);
       await checkHealth();
       await loadOverview();
       notify('API token saved and authenticated.');
     } catch (err) {
+      setSignInError(
+        err instanceof ApiError && err.status === 401
+          ? 'That token was rejected. Run `mum token` and paste the current value.'
+          : err instanceof Error
+            ? err.message
+            : String(err)
+      );
       notifyError(err);
     } finally {
       setSavingToken(false);
@@ -489,6 +515,13 @@ export const App: React.FC = () => {
             </p>
           </div>
 
+          {signInError && (
+            <div className="banner banner-danger" role="alert">
+              <AlertTriangle size={15} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <span>{signInError}</span>
+            </div>
+          )}
+
           <form onSubmit={handleInlineTokenSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="field">
               <label htmlFor="cold-start-token" className="field-label">
@@ -514,6 +547,32 @@ export const App: React.FC = () => {
               <span>{savingToken ? 'Authenticating...' : 'Save Token & Connect'}</span>
             </button>
           </form>
+        </main>
+      </div>
+    );
+  }
+
+  // Server unreachable: do not pretend this is an empty installation.
+  if (!overview && loadError) {
+    return (
+      <div className="empty-shell">
+        <main id="main-content" className="empty-card">
+          <div className="empty-icon" aria-hidden="true">
+            <ShieldAlert size={24} strokeWidth={1.75} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <h1 className="headline-lg">Cannot reach the MUM server</h1>
+            <p className="body-sm text-secondary">
+              Make sure <code className="mono-sm">mum</code> is still running in your terminal, then retry.
+            </p>
+          </div>
+          <div className="banner banner-danger" role="alert">
+            <AlertTriangle size={15} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+            <span>{loadError}</span>
+          </div>
+          <button type="button" className="btn btn-primary btn-block" onClick={() => void loadInitial()}>
+            Retry
+          </button>
         </main>
       </div>
     );
@@ -753,10 +812,12 @@ export const App: React.FC = () => {
         )}
 
         {activeNav === 'explorer' ? (
-          <div className="app-content">{activeViewNode}</div>
+          <div className="app-content">
+            <React.Fragment key={overview.repository.id}>{activeViewNode}</React.Fragment>
+          </div>
         ) : (
           <main id="main-content" className="app-content">
-            {activeViewNode}
+            <React.Fragment key={overview.repository.id}>{activeViewNode}</React.Fragment>
           </main>
         )}
       </div>

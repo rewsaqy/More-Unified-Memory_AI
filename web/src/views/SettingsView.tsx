@@ -419,7 +419,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span className="label-sm text-secondary">Local Storage</span>
-                  <span className="mono-sm">~/.mum/brain.db • ~/.mum/config.json</span>
+                  <span className="mono-sm">~/.mum (mum CLI default; MUM_HOME overrides)</span>
                 </div>
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span className="label-sm text-secondary">Active Main Brain</span>

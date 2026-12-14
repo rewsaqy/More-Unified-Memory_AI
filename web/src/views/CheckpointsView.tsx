@@ -10,7 +10,13 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/Modals';
 import type { MemoryCheckpoint, NavSection, RepoOverview } from '../types';
-import { formatRelativeTime, formatTimestamp, inferProvider } from '../utils/format';
+import {
+  formatRelativeTime,
+  formatTimestamp,
+  inferProvider,
+  rollbackDescription,
+  rollbackTargets,
+} from '../utils/format';
 
 export interface CheckpointsViewProps {
   overview: RepoOverview;
@@ -81,6 +87,12 @@ export const CheckpointsView: React.FC<CheckpointsViewProps> = ({
     selectedCheckpoint &&
       selectedBranch &&
       selectedBranch.head_checkpoint_id === selectedCheckpoint.id
+  );
+
+  const canRollback = Boolean(
+    selectedCheckpoint &&
+      selectedBranch &&
+      rollbackTargets(selectedBranch, overview.checkpoints).has(selectedCheckpoint.id)
   );
 
   const parentCheckpoint = useMemo(() => {
@@ -479,14 +491,16 @@ export const CheckpointsView: React.FC<CheckpointsViewProps> = ({
             <button
               type="button"
               className="btn btn-secondary btn-block"
-              disabled={isSelectedHead}
+              disabled={!canRollback}
               onClick={() => setRollbackTarget(selectedCheckpoint)}
             >
               <History size={15} aria-hidden="true" />
               <span>
                 {isSelectedHead
                   ? 'Already Current HEAD'
-                  : `Rollback to ${selectedCheckpoint.version_label}`}
+                  : canRollback
+                    ? `Rollback to ${selectedCheckpoint.version_label}`
+                    : 'Not in this HEAD lineage'}
               </span>
             </button>
           )}
@@ -497,8 +511,8 @@ export const CheckpointsView: React.FC<CheckpointsViewProps> = ({
         open={Boolean(rollbackTarget)}
         title={`Rollback ${rollbackBranch?.name ?? 'Branch'}?`}
         description={
-          rollbackTarget
-            ? `Non-destructively move ${rollbackBranch?.name ?? 'this branch'}'s HEAD pointer back to ${rollbackTarget.version_label}. History and audit logs remain preserved (actor: ${actorIdentity}).`
+          rollbackTarget && rollbackBranch
+            ? rollbackDescription(rollbackBranch, rollbackTarget.version_label, actorIdentity)
             : ''
         }
         confirmLabel="Confirm Rollback"

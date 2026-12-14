@@ -27,6 +27,7 @@ import {
   formatRelativeTime,
   inferProvider,
   parsePendingConflicts,
+  rollbackTargets,
 } from '../utils/format';
 
 export interface BranchGraphProps {
@@ -172,6 +173,17 @@ export const BranchGraph: React.FC<BranchGraphProps> = ({
     setPan({ x: 0, y: 0 });
   }, [fitSignal]);
 
+  const [canvasEl, setCanvasEl] = useState<HTMLElement | null>(null);
+  const [fitScale, setFitScale] = useState(1);
+  useEffect(() => {
+    if (!canvasEl || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      setFitScale(Math.max(0.4, Math.min(1, entry.contentRect.width / CANVAS_W)));
+    });
+    observer.observe(canvasEl);
+    return () => observer.disconnect();
+  }, [canvasEl]);
+
   const checkpointMap = useMemo(() => {
     const map = new Map<string, MemoryCheckpoint>();
     checkpoints.forEach((cp) => map.set(cp.id, cp));
@@ -304,6 +316,7 @@ export const BranchGraph: React.FC<BranchGraphProps> = ({
 
     return (
       <section
+        ref={setCanvasEl}
         aria-label="Neural connection graph"
         className="canvas-frame canvas-grid"
         onPointerDown={handlePointerDown}
@@ -385,7 +398,7 @@ export const BranchGraph: React.FC<BranchGraphProps> = ({
             width: CANVAS_W,
             height: CANVAS_H,
             flexShrink: 0,
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale * fitScale})`,
             transformOrigin: 'center center',
             transition:
               isPanning || prefersReducedMotion
@@ -419,15 +432,20 @@ export const BranchGraph: React.FC<BranchGraphProps> = ({
                 {/* Core connections: Main Brain -> each AI Variant */}
                 {positionedVariants.map((pv) => {
                   const isRight = pv.x >= mainX;
-                  const targetX = isRight ? pv.x - CARD_W / 2 : pv.x + CARD_W / 2;
-                  const targetY = pv.y;
+                  const stacked = Math.abs(pv.x - mainX) < CARD_W / 2 + MAIN_RADIUS / 2;
+                  const isBelow = pv.y > mainY;
+                  const targetX = stacked ? pv.x : isRight ? pv.x - CARD_W / 2 : pv.x + CARD_W / 2;
+                  const targetY = stacked ? pv.y + (isBelow ? -CARD_H / 2 : CARD_H / 2) : pv.y;
                   const angle = Math.atan2(targetY - mainY, targetX - mainX);
                   const startX = mainX + Math.cos(angle) * MAIN_RADIUS;
                   const startY = mainY + Math.sin(angle) * MAIN_RADIUS;
                   const ctrlOffset = Math.abs(targetX - startX) * 0.45;
                   const c1x = isRight ? startX + ctrlOffset : startX - ctrlOffset;
                   const c2x = isRight ? targetX - ctrlOffset : targetX + ctrlOffset;
-                  const d = `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${c1x.toFixed(1)} ${startY.toFixed(1)}, ${c2x.toFixed(1)} ${targetY.toFixed(1)}, ${targetX.toFixed(1)} ${targetY.toFixed(1)}`;
+                  const midY = (startY + targetY) / 2;
+                  const d = stacked
+                    ? `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${startX.toFixed(1)} ${midY.toFixed(1)}, ${targetX.toFixed(1)} ${midY.toFixed(1)}, ${targetX.toFixed(1)} ${targetY.toFixed(1)}`
+                    : `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${c1x.toFixed(1)} ${startY.toFixed(1)}, ${c2x.toFixed(1)} ${targetY.toFixed(1)}, ${targetX.toFixed(1)} ${targetY.toFixed(1)}`;
 
                   const isHighlighted =
                     selectedBranchId === pv.branch.id ||
@@ -922,7 +940,7 @@ export const BranchGraph: React.FC<BranchGraphProps> = ({
                   <span>Diff &amp; Merge</span>
                 </button>
               )}
-              {selectedCpBranch.head_checkpoint_id !== selectedCp.id && (
+              {rollbackTargets(selectedCpBranch, checkpoints).has(selectedCp.id) && (
                 <button
                   type="button"
                   className="btn btn-danger btn-sm"

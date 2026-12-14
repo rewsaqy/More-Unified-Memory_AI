@@ -124,7 +124,7 @@ export const AuditTrailView: React.FC<AuditTrailViewProps> = ({
 
   useEffect(() => {
     void fetchAudit(filterBranchId);
-  }, [fetchAudit, filterBranchId, overview.audit_logs.length]);
+  }, [fetchAudit, filterBranchId, overview.audit_logs[0]?.id]);
 
   const filteredEntries = useMemo(() => {
     const q = query.trim().toLowerCase();

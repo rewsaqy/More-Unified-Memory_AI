@@ -63,6 +63,15 @@ function absorbHashToken(): void {
 
 absorbHashToken();
 
+// A sign-in link pasted into an already open tab only changes the fragment,
+// which does not reload the page.
+window.addEventListener('hashchange', () => {
+  if (/(?:^#|&)token=/.test(window.location.hash)) {
+    absorbHashToken();
+    window.location.reload();
+  }
+});
+
 export function getApiToken(): string | null {
   try {
     const raw = window.localStorage.getItem(TOKEN_STORAGE_KEY);

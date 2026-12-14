@@ -1,5 +1,5 @@
 {
-  "name": "brain-branch-explorer",
+  "name": "mum-ai",
   "version": "1.0.0",
   "description": "ONE BRAIN. MANY AI BRAINS. Version Control System (VCS) for AI Knowledge & Memory Evolution.",
   "keywords": [
@@ -12,6 +12,15 @@
     "sqlite"
   ],
   "license": "MIT",
+  "author": "rewsaqy",
+  "homepage": "https://github.com/rewsaqy/More-Unified-Memory_AI#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rewsaqy/More-Unified-Memory_AI.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rewsaqy/More-Unified-Memory_AI/issues"
+  },
   "type": "module",
   "bin": {
     "mum": "dist/cli/mum.js"

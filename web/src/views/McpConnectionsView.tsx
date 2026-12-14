@@ -213,7 +213,8 @@ const SOURCE_SNIPPET = JSON.stringify(
     mcpServers: {
       mum: {
         command: 'node',
-        args: ['--experimental-strip-types', 'src/mcp/mcp-server.ts'],
+        args: ['--experimental-strip-types', '<absolute-path-to-repo>/src/mcp/mcp-server.ts'],
+        env: { BRAIN_DB_PATH: '<absolute-path-to-brain.db>' },
       },
     },
   },

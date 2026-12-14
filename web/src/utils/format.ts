@@ -1,5 +1,5 @@
 import { ACTOR_STORAGE_KEY } from '../api';
-import type { ProviderKey } from '../types';
+import type { AIVariant, MemoryCheckpoint, ProviderKey } from '../types';
 
 const DEFAULT_ACTOR = 'local-user';
 
@@ -187,4 +187,44 @@ export function setSavedActorIdentity(actor: string): void {
   } catch {
     // Ignore storage failures
   }
+}
+
+/**
+ * Turns form input into memory content. The API accepts a string or a JSON
+ * object, so only objects are parsed; "3", "true" or "[1,2]" stay text.
+ */
+export function parseMemoryContent(raw: string): string | Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+  } catch {
+    // Plain text
+  }
+  return raw;
+}
+
+/** Checkpoints a branch can be rolled back to (mirrors `rollbackBranch` in the engine). */
+export function rollbackTargets(branch: AIVariant, checkpoints: MemoryCheckpoint[]): Set<string> {
+  const byId = new Map(checkpoints.map((cp) => [cp.id, cp]));
+  const ids = new Set<string>();
+  let cp = byId.get(branch.head_checkpoint_id);
+  while (cp && (branch.is_main || cp.branch_id === branch.id) && !ids.has(cp.id)) {
+    ids.add(cp.id);
+    cp = cp.parent_checkpoint_id ? byId.get(cp.parent_checkpoint_id) : undefined;
+  }
+  if (!branch.is_main) ids.add(branch.base_checkpoint_id);
+  ids.delete(branch.head_checkpoint_id);
+  return ids;
+}
+
+/** Confirmation text for a rollback, including the drafts it will discard. */
+export function rollbackDescription(branch: AIVariant, versionLabel: string, actor: string): string {
+  const drafts = branch.uncommitted_count;
+  const warning =
+    drafts > 0
+      ? ` WARNING: ${drafts} uncommitted ${drafts === 1 ? 'draft' : 'drafts'} in Working Context will be permanently discarded.`
+      : '';
+  return `Move the HEAD pointer of ${branch.name} back to ${versionLabel}. Committed checkpoints and audit logs are preserved (actor: ${actor}).${warning}`;
 }

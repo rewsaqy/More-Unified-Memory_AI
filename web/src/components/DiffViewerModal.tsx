@@ -6,7 +6,7 @@ import type {
   SelectiveMergeSelection,
   SemanticDiffItem,
 } from '../types';
-import { formatContent } from '../utils/format';
+import { formatContent, parseMemoryContent } from '../utils/format';
 
 export interface DiffViewerModalProps {
   diff: BranchDiffReport | null;
@@ -149,17 +149,10 @@ export const DiffViewerModal: React.FC<DiffViewerModalProps> = ({
       }
       const res = resolutions[item.topic_key] ?? 'Accept Branch';
       if (res === 'Combine / Edit Manual') {
-        const raw = manualText[item.topic_key] ?? '';
-        let parsed: unknown = raw;
-        try {
-          parsed = JSON.parse(raw);
-        } catch {
-          parsed = raw;
-        }
         return {
           topic_key: item.topic_key,
           resolution: res,
-          manual_content: parsed,
+          manual_content: parseMemoryContent(manualText[item.topic_key] ?? ''),
         };
       }
       return { topic_key: item.topic_key, resolution: res };

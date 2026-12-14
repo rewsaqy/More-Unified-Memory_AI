@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { BranchGraph } from '../components/BranchGraph';
 import { ContextInspector } from '../components/ContextInspector';
+import { ConfirmDialog } from '../components/Modals';
 import { NetworkTimeline } from '../components/NetworkTimeline';
 import type {
   AIWorkingContextChange,
@@ -23,6 +24,7 @@ import type {
   SyncMode,
   WorkingOperation,
 } from '../types';
+import { rollbackDescription } from '../utils/format';
 
 export interface ExplorerViewProps {
   overview: RepoOverview;
@@ -60,6 +62,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   onSelectBranch,
   memories,
   workingChanges,
+  actorIdentity,
   onOpenNewBranch,
   onOpenDiff,
   onSyncBranch,
@@ -73,6 +76,9 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   const [showInheritanceLinks, setShowInheritanceLinks] = useState(true);
   const [fitSignal, setFitSignal] = useState(0);
   const [syncingHeader, setSyncingHeader] = useState(false);
+  const [rollbackRequest, setRollbackRequest] = useState<{ branchId: string; checkpointId: string } | null>(null);
+  const rollbackBranch = overview.branches.find((b) => b.id === rollbackRequest?.branchId);
+  const rollbackCheckpoint = overview.checkpoints.find((c) => c.id === rollbackRequest?.checkpointId);
 
   const tabRefs = useRef<Record<ExplorerSubView, HTMLButtonElement | null>>({
     network: null,
@@ -277,9 +283,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
               memories={memories}
               selectedBranchId={selectedBranch?.id ?? selectedBranchId}
               onSelectBranch={onSelectBranch}
-              onRollback={(branchId, checkpointId) => {
-                void onRollback(branchId, checkpointId);
-              }}
+              onRollback={(branchId, checkpointId) => setRollbackRequest({ branchId, checkpointId })}
               onOpenNewBranch={onOpenNewBranch}
               onOpenDiff={onOpenDiff}
               showInactiveDimmed={showInactiveDimmed}
@@ -314,6 +318,28 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
         onChangeSyncMode={onChangeSyncMode}
         onStageQuickMemory={onStageQuickMemory}
         onNavigate={onNavigate}
+      />
+
+      <ConfirmDialog
+        open={Boolean(rollbackRequest)}
+        title={`Rollback ${rollbackBranch?.name ?? 'Branch'}?`}
+        description={
+          rollbackBranch && rollbackCheckpoint
+            ? rollbackDescription(rollbackBranch, rollbackCheckpoint.version_label, actorIdentity)
+            : ''
+        }
+        confirmLabel="Confirm Rollback"
+        danger
+        requireRationale
+        defaultRationale={
+          rollbackCheckpoint ? `Rollback to checkpoint ${rollbackCheckpoint.version_label}` : ''
+        }
+        rationalePlaceholder="Reason for rolling back branch HEAD..."
+        onClose={() => setRollbackRequest(null)}
+        onConfirm={async (rationale) => {
+          if (!rollbackRequest) return;
+          await onRollback(rollbackRequest.branchId, rollbackRequest.checkpointId, rationale);
+        }}
       />
     </div>
   );

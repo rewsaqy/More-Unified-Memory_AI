@@ -94,13 +94,14 @@ non-negotiable. Full text: [`AGENTS.md`](AGENTS.md#3-six-absolute-security-invar
 
 ## Install with npm (`mum`)
 
-> The package is prepared for npm (`npm pack` / `npm publish`) but is **not
-> published yet**; the package name in `package.json` is still a placeholder.
-
 ```bash
-npm install -g brain-branch-explorer   # requires Node.js 22.16+
+npm install -g mum-ai   # requires Node.js 22.16+
 mum
 ```
+
+If npm reports `EACCES` on Linux or macOS, give npm a user-owned prefix
+(`npm config set prefix ~/.npm-global`, then add `~/.npm-global/bin` to `PATH`)
+instead of using `sudo`; automatic updates need write access to that prefix.
 
 `mum` starts the local server and prints a clickable sentence — **"Click here
 to sign in and open Brain Branch Explorer"** — and opens your browser on it.

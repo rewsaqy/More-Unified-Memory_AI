@@ -34,6 +34,7 @@ import {
   formatRelativeTime,
   formatTimestamp,
   inferProvider,
+  parseMemoryContent,
 } from '../utils/format';
 
 export interface MemoriesViewProps {
@@ -320,20 +321,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
     if (!selectedBranch || selectedBranch.is_main || !stageTopic.trim() || staging) return;
     setStaging(true);
     try {
-      let parsedContent: unknown = stageContent;
-      if (stageOp !== 'Delete') {
-        const trimmed = stageContent.trim();
-        if (
-          (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-          (trimmed.startsWith('[') && trimmed.endsWith(']'))
-        ) {
-          try {
-            parsedContent = JSON.parse(trimmed);
-          } catch {
-            parsedContent = stageContent;
-          }
-        }
-      }
+      const parsedContent = parseMemoryContent(stageContent);
 
       const res = await api.stageChange(selectedBranch.id, {
         topicKey: stageTopic.trim(),

@@ -1633,7 +1633,7 @@ textarea {
 
 @media (max-width: 1199px) {
   .view-shell {
-    grid-template-columns: minmax(0, 1fr);
+    display: block;
     overflow-y: auto;
   }
 
@@ -1642,6 +1642,7 @@ textarea {
   }
 
   .view-body {
+    flex: none;
     overflow: visible;
   }
 
@@ -1707,5 +1708,44 @@ textarea {
 
   .diff-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 899px) {
+  .graph-legend {
+    display: none;
+  }
+}
+
+/* Phones: keep every top bar control on screen */
+@media (max-width: 599px) {
+  .topbar {
+    gap: var(--space-sm);
+  }
+
+  .topbar .search-box {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .view-header-actions {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .topbar .kbd,
+  .topbar-right .btn-primary span,
+  .topbar-right .badge span {
+    display: none;
+  }
+
+  .view-header-actions .tablist {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .metric-grid,
+  .metric-grid--3 {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

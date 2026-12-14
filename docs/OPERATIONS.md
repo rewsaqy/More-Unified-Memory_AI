@@ -67,7 +67,7 @@ Other behavior:
 
 ### `mum` launcher (`mum` / `npm run mum`)
 
-Installed globally (`npm install -g <package>`) the command is simply `mum`
+Installed globally (`npm install -g mum-ai`) the command is simply `mum`
 (`bin` → `dist/cli/mum.js`). Node cannot strip TypeScript types under
 `node_modules`, which is why the published package ships compiled JavaScript.
 `src/cli/mum.ts` starts the REST API and the built web UI (`web/dist`, build it

@@ -41,7 +41,6 @@ const NAV_ITEMS: Array<{
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];
 
-const MEMORY_BUDGET_BYTES = 512 * 1024; // 512 KB visual reference budget
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeNav,
@@ -76,10 +75,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [repoMenuOpen]);
 
-  const usagePct = Math.min(
-    100,
-    Math.max(estimatedBytes > 0 ? 4 : 0, (estimatedBytes / MEMORY_BUDGET_BYTES) * 100)
-  );
   const healthDotClass =
     serverHealthy === true
       ? 'status-dot--success'
@@ -207,22 +202,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span className="label-sm text-secondary">Memory Usage</span>
+            <span className="label-sm text-secondary">Memories</span>
             <span className="mono-xs text-muted tabular-nums">{totalMemories} items</span>
           </div>
           <div className="mono-sm tabular-nums">
-            {formatBytes(estimatedBytes)}{' '}
-            <span className="text-secondary">/ 512 KB</span>
-          </div>
-          <div
-            className="sidebar-usage-bar"
-            role="progressbar"
-            aria-label="Estimated memory footprint"
-            aria-valuenow={Math.round(usagePct)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div className="sidebar-usage-fill" style={{ width: `${usagePct}%` }} />
+            {formatBytes(estimatedBytes)} <span className="text-secondary">in selected context</span>
           </div>
         </div>
 

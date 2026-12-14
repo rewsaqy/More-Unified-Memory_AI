@@ -35,6 +35,7 @@ import {
   formatLockRemaining,
   formatRelativeTime,
   inferProvider,
+  parseMemoryContent,
   parsePendingConflicts,
 } from '../utils/format';
 
@@ -214,14 +215,7 @@ export const ContextInspector: React.FC<ContextInspectorProps> = ({
     e.preventDefault();
     if (!activeNode || activeNode.is_main || !stageTopic.trim() || staging) return;
 
-    let parsedContent: unknown = stageContent;
-    if (stageOp !== 'Delete') {
-      try {
-        parsedContent = JSON.parse(stageContent);
-      } catch {
-        parsedContent = stageContent;
-      }
-    }
+    const parsedContent = parseMemoryContent(stageContent);
 
     setStaging(true);
     try {
@@ -235,6 +229,8 @@ export const ContextInspector: React.FC<ContextInspectorProps> = ({
       setStageContent('');
       setStageRationale('');
       setStageOpen(false);
+    } catch {
+      // Already reported by the caller; keep the form so nothing typed is lost.
     } finally {
       setStaging(false);
     }
