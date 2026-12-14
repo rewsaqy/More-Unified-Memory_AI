@@ -110,7 +110,7 @@ signed in immediately. Other commands:
 mum mcp               # MCP server over stdio (for Claude Desktop, Cursor, ...)
 mum token [--rotate]  # show or regenerate the local API token
 mum update            # check npm and install the latest version now
-mum --help            # all options (--port, --host, --no-open, --no-update, --no-demo)
+mum --help            # all options (--port, --host, --no-open, --no-update, --demo)
 ```
 
 **Automatic updates:** on start (at most every 12 hours) `mum` asks the npm
@@ -144,7 +144,7 @@ npm ci
 cd web && npm ci && cd ..
 
 # 2. (Optional) load the "Project Nebula" demo into brain.db.
-#    The REST and MCP servers also seed automatically when the database is empty.
+#    Startup is empty by default; the REST and MCP servers never seed automatically.
 npm run seed
 
 # 3. Start the REST API (default http://localhost:4321)
@@ -181,8 +181,9 @@ npm run mum -- --help
   `<MUM_HOME>/brain.db` unless `BRAIN_DB_PATH` is set. The server always runs
   **with** a bearer token (`BRAIN_API_TOKEN` overrides the generated one).
 - It binds to `127.0.0.1:4321` by default (`--host`, `-p/--port`; the next free
-  port is used if 4321 is busy) and seeds the demo Main Brain into an empty
-  database unless `--no-demo` is given.
+  port is used if 4321 is busy). A fresh database is **empty**: the Web UI
+  shows a first-run form to create the first Main Brain. Pass `--demo` to
+  load the Project Nebula demo into an empty database instead.
 - It prints a sign-in link `http://127.0.0.1:<port>/#token=<token>` (a
   clickable OSC 8 hyperlink in supporting terminals). The web UI reads the
   token from the `#token=` fragment, stores it in `localStorage`, removes it
@@ -234,7 +235,8 @@ docker compose up --build   # http://localhost:4321
   Docker Compose 2.24 or newer.
 - A healthcheck calls `GET /api/health` with Node's `fetch` (the slim image has
   no curl).
-- On first start with an empty volume the server seeds the Project Nebula demo.
+- On first start with an empty volume the server runs the migrations and
+  leaves the database empty; create the first Main Brain in the Web UI.
 
 > The Docker image has not yet been built or run in this project's own
 > verification (Docker was not available there). Treat the first
@@ -494,7 +496,7 @@ Imagine you are leading a game development project:
 ### Step by step
 
 1. **Set up the Main Brain.** Create it with its core memories (REST
-   `POST /api/repositories`, or use the seeded Project Nebula demo). This is
+   `POST /api/repositories`, or the first-run form in the Web UI). This is
    checkpoint v1.0 and the single source of truth.
 2. **Create AI Variants.** Developer AI in *Follow Main* for routine work that
    must stay aligned; Research AI in *Pinned Snapshot* for research on a fixed
@@ -704,8 +706,9 @@ The full design is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
    merges `combat_architecture`.
 7. **Main Brain v1.1** is created; v1.0 stays in history.
 
-The seeded **Project Nebula** demo contains this kind of data (Developer AI,
-Research AI, Experiment AI, and an active lock on `core_api_contract`).
+The optional **Project Nebula** demo (`npm run seed`, or `mum --demo`) contains
+this kind of data (Developer AI, Research AI, Experiment AI, and an active lock
+on `core_api_contract`).
 
 ## Roadmap
 

@@ -53,6 +53,11 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   listRepositories: () => request<{ repositories: MainBrain[] }>('/api/repositories'),
+  createRepository: (body: { name: string; description?: string; actorIdentity: string }) =>
+    request<{ repository: MainBrain }>('/api/repositories', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   getOverview: (repoId: string) => request<RepoOverview>(`/api/repositories/${repoId}/overview`),
   createBranch: (
     repoId: string,

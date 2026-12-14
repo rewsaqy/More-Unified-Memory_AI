@@ -28,6 +28,48 @@ async function startTestServer(options: AppOptions = { apiToken: TEST_TOKEN }) {
   return { server, baseUrl, repoId, authed };
 }
 
+describe('Fresh install — empty startup', () => {
+  it('starts with no repository and creates the first Main Brain only on demand', async () => {
+    const db = initializeDatabase(':memory:');
+    const app = createApp(db, { apiToken: TEST_TOKEN });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${TEST_TOKEN}`,
+    };
+    try {
+      const list = (await (
+        await fetch(`http://127.0.0.1:${addr.port}/api/repositories`, { headers })
+      ).json()) as { repositories: unknown[] };
+      assert.deepEqual(list.repositories, []);
+
+      const createRes = await fetch(`http://127.0.0.1:${addr.port}/api/repositories`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Fresh Brain', actorIdentity: 'test-user' }),
+      });
+      assert.equal(createRes.status, 201);
+      const created = (await createRes.json()) as { repository: { id: string; name: string } };
+      assert.equal(created.repository.name, 'Fresh Brain');
+
+      const overview = (await (
+        await fetch(
+          `http://127.0.0.1:${addr.port}/api/repositories/${created.repository.id}/overview`,
+          { headers }
+        )
+      ).json()) as { branches: Array<{ name: string; is_main: boolean }> };
+      assert.equal(overview.branches.length, 1);
+      assert.equal(overview.branches[0].name, 'Main Brain');
+      assert.equal(overview.branches[0].is_main, true);
+    } finally {
+      server.close();
+      db.close();
+    }
+  });
+});
+
 describe('Brain Branch Explorer — REST API', () => {
   it('serves seeded repository overview, branch memories, diff, and selective merge', async () => {
     const { server, baseUrl, repoId, authed } = await startTestServer();

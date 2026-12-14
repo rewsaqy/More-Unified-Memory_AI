@@ -6,7 +6,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { initializeDatabase } from '../db/schema.ts';
-import { seedDemoRepository } from '../scripts/seed.ts';
 import { registerRepositoryRoutes } from './routes/repositories.ts';
 import { registerBranchRoutes } from './routes/branches.ts';
 import { registerMemoryRoutes } from './routes/memories.ts';
@@ -128,7 +127,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const dbPath = process.env.BRAIN_DB_PATH ?? 'brain.db';
   const port = Number(process.env.PORT ?? 4321);
   const db = initializeDatabase(dbPath);
-  seedDemoRepository(db);
   const app = createApp(db);
   app.listen(port, () => {
     console.log(`Brain Branch Explorer API listening on http://localhost:${port}`);

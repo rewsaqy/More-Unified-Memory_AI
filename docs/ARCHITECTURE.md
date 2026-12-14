@@ -49,7 +49,7 @@ Facts already working at baseline (not targets):
 | Domain types | `src/types.ts` (atomic memory unit, branch, checkpoint, working change, lock, audit, diff, merge result) |
 | REST API | Express, 18 endpoints (listed in §8.1), JSON body max. 2 MB, open CORS, **no authentication yet** |
 | MCP server | Stdio, 11 tools (listed in §8.2); merge and create-Main-Brain are intentionally not exposed |
-| Seed | Idempotent "Project Nebula" demo (invoked by `src/seed.ts`, and also automatically by the server/MCP when the database is empty) |
+| Seed | Optional idempotent "Project Nebula" demo (`src/scripts/seed.ts`; run explicitly via `npm run seed` or `mum --demo`; never automatic) |
 | Web UI | React + Vite: BranchGraph, DiffViewerModal, stage/commit form, create branch, merge, rollback, lock, sync mode |
 | Tests | 5 tests passing: 4 engine + 1 API integration |
 | Configuration | `BRAIN_DB_PATH` (default `brain.db`), `PORT` (default `4321`) |

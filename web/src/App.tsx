@@ -31,6 +31,7 @@ function formatContent(content: unknown): string {
 
 export const App: React.FC = () => {
   const [overview, setOverview] = useState<RepoOverview | null>(null);
+  const [reposLoaded, setReposLoaded] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [memories, setMemories] = useState<EffectiveMemory[]>([]);
   const [workingChanges, setWorkingChanges] = useState<AIWorkingContextChange[]>([]);
@@ -53,6 +54,11 @@ export const App: React.FC = () => {
   const [newBranchRole, setNewBranchRole] = useState('');
   const [newBranchSync, setNewBranchSync] = useState<SyncMode>('Follow Main');
 
+  // First-run empty state
+  const [newRepoName, setNewRepoName] = useState('');
+  const [newRepoDescription, setNewRepoDescription] = useState('');
+  const [creatingRepo, setCreatingRepo] = useState(false);
+
   const notify = (msg: string) => {
     setErrorMsg(null);
     setStatusMsg(msg);
@@ -66,7 +72,16 @@ export const App: React.FC = () => {
   const loadOverview = useCallback(async (repoId?: string) => {
     const repos = await api.listRepositories();
     const targetRepoId = repoId ?? repos.repositories[0]?.id;
-    if (!targetRepoId) return;
+    if (!targetRepoId) {
+      // Fresh install: no Main Brain yet. Show the first-run screen instead of
+      // silently creating a repository.
+      setOverview(null);
+      setSelectedBranchId('');
+      setMemories([]);
+      setWorkingChanges([]);
+      setReposLoaded(true);
+      return;
+    }
     const data = await api.getOverview(targetRepoId);
     setOverview(data);
     setSelectedBranchId((prev) =>
@@ -74,6 +89,7 @@ export const App: React.FC = () => {
         ? prev
         : data.branches[1]?.id ?? data.branches[0]?.id ?? ''
     );
+    setReposLoaded(true);
   }, []);
 
   const loadBranchDetails = useCallback(async (branchId: string) => {
@@ -87,7 +103,10 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadOverview().catch(notifyError);
+    loadOverview().catch((err) => {
+      notifyError(err);
+      setReposLoaded(true);
+    });
   }, [loadOverview]);
 
   useEffect(() => {
@@ -100,6 +119,27 @@ export const App: React.FC = () => {
     if (!overview) return;
     await loadOverview(overview.repository.id);
     if (selectedBranchId) await loadBranchDetails(selectedBranchId);
+  };
+
+  const handleCreateRepository = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRepoName.trim() || creatingRepo) return;
+    setCreatingRepo(true);
+    try {
+      const res = await api.createRepository({
+        name: newRepoName.trim(),
+        description: newRepoDescription.trim() || undefined,
+        actorIdentity: 'local-user',
+      });
+      setNewRepoName('');
+      setNewRepoDescription('');
+      await loadOverview(res.repository.id);
+      notify(`Created Main Brain '${res.repository.name}'.`);
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setCreatingRepo(false);
+    }
   };
 
   const selectedBranch =
@@ -272,10 +312,78 @@ export const App: React.FC = () => {
     m.topic_key.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  if (!reposLoaded) {
+    return (
+      <div className="empty-shell">
+        <div style={{ color: 'var(--text-secondary)' }}>
+          Connecting to Brain Branch Explorer engine...
+        </div>
+      </div>
+    );
+  }
+
   if (!overview) {
     return (
-      <div style={{ padding: 32, color: 'var(--text-secondary)' }}>
-        Connecting to Brain Branch Explorer engine...
+      <div className="empty-shell">
+        <div className="empty-card">
+          <div className="empty-icon">
+            <Database size={22} color="#38bdf8" />
+          </div>
+          <h1>Start your first Main Brain</h1>
+          <p>
+            MUM starts empty — no demo data, no branches. Create a Main Brain to initialize a
+            new repository.
+          </p>
+
+          {errorMsg && (
+            <div className="empty-error">
+              <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleCreateRepository} className="empty-form">
+            <div className="empty-field">
+              <label htmlFor="repo-name">Name</label>
+              <input
+                id="repo-name"
+                autoFocus
+                placeholder="e.g. Project Nebula"
+                maxLength={200}
+                value={newRepoName}
+                onChange={(e) => setNewRepoName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="empty-field">
+              <label htmlFor="repo-description">Description (optional)</label>
+              <textarea
+                id="repo-description"
+                rows={3}
+                maxLength={4000}
+                placeholder="What is this knowledge repository for?"
+                value={newRepoDescription}
+                onChange={(e) => setNewRepoDescription(e.target.value)}
+              />
+            </div>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!newRepoName.trim() || creatingRepo}
+            >
+              <Plus size={14} />
+              {creatingRepo ? 'Creating...' : 'Create Main Brain'}
+            </button>
+          </form>
+
+          <div className="empty-hint">
+            <GitBranch size={13} style={{ flexShrink: 0 }} />
+            <span>
+              Creating a Main Brain also creates its protected <strong>Main Brain</strong> branch.
+              AI Variants can be added later.
+            </span>
+          </div>
+        </div>
       </div>
     );
   }

@@ -13,13 +13,14 @@ All scripts run TypeScript directly with `node --experimental-strip-types`.
 | --- | --- | --- |
 | `npm run dev:server` | `node --experimental-strip-types src/api/server.ts` | REST API + built web UI |
 | `npm run dev:mcp` | `node --experimental-strip-types src/mcp/mcp-server.ts` | MCP server over stdio |
-| `npm run seed` | `node --experimental-strip-types src/scripts/seed.ts` | Project Nebula demo data (idempotent) |
+| `npm run seed` | `node --experimental-strip-types src/scripts/seed.ts` | Project Nebula demo data (idempotent, opt-in) |
 | `npm run mum` | `node --experimental-strip-types src/cli/mum.ts` | `mum` launcher from a checkout (see below) |
 | `npm run build` | `build:server` + `build:web` | Compiles `src/` to `dist/` (`tsconfig.build.json`) and builds `web/dist`; runs automatically on `npm pack` / `npm publish` (`prepack`) |
 | `npm test` | `node --experimental-strip-types --test tests/*.test.ts` | Test suite |
 
-The REST server and the MCP server both run the database migrations and seed
-the demo repository when the database is empty.
+The REST server and the MCP server both run the database migrations. A fresh
+database starts **empty**; neither server seeds automatically. Load the demo
+explicitly with `npm run seed` or `mum --demo`.
 
 ## Environment variables
 
@@ -73,7 +74,7 @@ Installed globally (`npm install -g <package>`) the command is simply `mum`
 first) with a generated token, prints a sign-in link, and opens the browser.
 Subcommands: `mum mcp` (MCP over stdio), `mum token [--rotate]`, `mum update`,
 `--help`, `--version`. Options: `-p/--port`, `--host`, `--no-open`,
-`--no-update`, `--no-demo`.
+`--no-update`, `--demo`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -178,8 +179,8 @@ docker compose down         # stops the service; the volume is kept
   with the project name; list it with `docker volume ls`.
 - `docker compose down` keeps the volume. `docker compose down -v` **deletes**
   it, and with it all memory and audit history.
-- On first start with an empty volume the server runs the migrations and seeds
-  the Project Nebula demo repository.
+- On first start with an empty volume the server runs the migrations and
+  leaves the database empty. Create the first Main Brain in the Web UI.
 - Backup: stop the service (`docker compose stop brain`) so no writes are in
   flight, then copy the whole volume, including the `-wal` and `-shm` files
   (for example with a temporary container that mounts it and writes a tar

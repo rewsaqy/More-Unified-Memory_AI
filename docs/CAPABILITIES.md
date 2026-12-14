@@ -262,8 +262,8 @@ How to run: see README.md (Quick Start, Docker) and docs/OPERATIONS.md.
     port, reuses a running MUM server), always with a bearer token
     generated into <MUM_HOME>/config.json (MUM_HOME default ~/.mum, dir
     0700, file 0600; BRAIN_API_TOKEN overrides), default database
-    <MUM_HOME>/brain.db, demo seed unless --no-demo. Prints a sign-in
-    link /#token=<token> as an OSC 8 hyperlink (MUM_NO_HYPERLINKS=1 off,
+    <MUM_HOME>/brain.db, empty by default (demo only with --demo). Prints a
+    sign-in link /#token=<token> as an OSC 8 hyperlink (MUM_NO_HYPERLINKS=1 off,
     FORCE_HYPERLINK=1 forced) and opens the browser (MUM_NO_OPEN=1 /
     --no-open). Subcommands: mcp (stdio), token [--rotate], update.
 [x] Auto-update check against the npm registry at most every 12 h;

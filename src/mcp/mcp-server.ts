@@ -23,7 +23,6 @@ import {
 } from '../core/vcs-engine.ts';
 import { computeBranchDiff } from '../core/diff-merge-engine.ts';
 import { searchMemories } from '../core/search-engine.ts';
-import { seedDemoRepository } from '../scripts/seed.ts';
 import { frameUntrustedMemoryData } from '../core/security/sanitizer.ts';
 
 /**
@@ -253,7 +252,6 @@ export function createMcpServer(db: DatabaseSync): McpServer {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dbPath = process.env.BRAIN_DB_PATH ?? 'brain.db';
   const db = initializeDatabase(dbPath);
-  seedDemoRepository(db);
   const server = createMcpServer(db);
   const transport = new StdioServerTransport();
   await server.connect(transport);

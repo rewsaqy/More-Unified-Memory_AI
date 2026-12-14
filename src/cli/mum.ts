@@ -49,7 +49,7 @@ function parseArgs(argv: string[]): Options {
     host: process.env.MUM_HOST || '127.0.0.1',
     open: process.env.MUM_NO_OPEN !== '1',
     update: process.env.MUM_NO_UPDATE !== '1',
-    demo: true,
+    demo: false,
     rotate: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -88,6 +88,9 @@ function parseArgs(argv: string[]): Options {
       case '--no-update':
         opts.update = false;
         break;
+      case '--demo':
+        opts.demo = true;
+        break;
       case '--no-demo':
         opts.demo = false;
         break;
@@ -119,7 +122,8 @@ Options:
       --host <h>   Interface to bind (default 127.0.0.1 — local only)
       --no-open    Do not open the browser automatically
       --no-update  Skip the automatic update check for this run
-      --no-demo    Do not create the demo Main Brain on first run
+      --demo       Create the demo Main Brain on first run (opt-in)
+      --no-demo    Do not create the demo Main Brain (default)
   -v, --version    Print the version
   -h, --help       Show this help
 
