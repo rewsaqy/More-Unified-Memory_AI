@@ -96,6 +96,7 @@ export function applySchema(db: DatabaseSync): void {
       locked_by_actor TEXT NOT NULL,
       reason TEXT NOT NULL DEFAULT '',
       acquired_at TEXT NOT NULL,
+      expires_at TEXT DEFAULT NULL,
       FOREIGN KEY (repository_id) REFERENCES repositories(id) ON DELETE CASCADE,
       FOREIGN KEY (locked_by_branch_id) REFERENCES branches(id) ON DELETE CASCADE,
       UNIQUE (repository_id, topic_key)
@@ -120,4 +121,31 @@ export function applySchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_checkpoints_branch ON checkpoints(branch_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_repo ON audit_logs(repository_id, created_at);
   `);
+
+  applyLockTtlColumn(db);
+}
+
+/** Default Memory Edit Lock TTL used when backfilling locks created before Fase 4. */
+export const DEFAULT_LOCK_TTL_MINUTES = 30;
+
+function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return cols.some((c) => c.name === column);
+}
+
+/**
+ * Fase 4: idempotently adds `memory_edit_locks.expires_at` to databases created
+ * before lock TTL existed, and backfills legacy locks with acquired_at + 30 min.
+ * Never drops or rewrites any other data.
+ */
+function applyLockTtlColumn(db: DatabaseSync): void {
+  if (!hasColumn(db, 'memory_edit_locks', 'expires_at')) {
+    db.exec(`ALTER TABLE memory_edit_locks ADD COLUMN expires_at TEXT DEFAULT NULL`);
+  }
+  db.exec(
+    `UPDATE memory_edit_locks
+       SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', acquired_at, '+${DEFAULT_LOCK_TTL_MINUTES} minutes')
+     WHERE expires_at IS NULL`
+  );
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_memory_edit_locks_expiry ON memory_edit_locks(repository_id, expires_at)`);
 }

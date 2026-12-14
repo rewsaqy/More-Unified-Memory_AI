@@ -104,11 +104,27 @@ export function createAIVariant(db: DatabaseSync, input: CreateAIVariantInput): 
   }
 }
 
-export function listMemoryLocks(db: DatabaseSync, repositoryId: string): MemoryEditLock[] {
-  const rows = db
-    .prepare(`SELECT * FROM memory_edit_locks WHERE repository_id = ? ORDER BY acquired_at DESC`)
-    .all(repositoryId) as Record<string, unknown>[];
-  return rows.map((r) => ({
+/** Default Memory Edit Lock lifetime: 30 minutes from acquisition or renewal. */
+export const DEFAULT_LOCK_TTL_SECONDS = 30 * 60;
+/** Upper bound for a custom TTL, so a crashed client can never hold a topic for days. */
+export const MAX_LOCK_TTL_SECONDS = 24 * 60 * 60;
+
+function resolveLockTtlSeconds(ttlSeconds: number | undefined): number {
+  if (ttlSeconds === undefined) return DEFAULT_LOCK_TTL_SECONDS;
+  if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > MAX_LOCK_TTL_SECONDS) {
+    throw new Error(
+      `Invalid lock ttlSeconds: must be an integer between 1 and ${MAX_LOCK_TTL_SECONDS}.`
+    );
+  }
+  return ttlSeconds;
+}
+
+function expiryFrom(now: Date, ttlSeconds: number): string {
+  return new Date(now.getTime() + ttlSeconds * 1000).toISOString();
+}
+
+function mapLockRow(r: Record<string, unknown>): MemoryEditLock {
+  return {
     id: String(r.id),
     repository_id: String(r.repository_id),
     topic_key: String(r.topic_key),
@@ -116,7 +132,57 @@ export function listMemoryLocks(db: DatabaseSync, repositoryId: string): MemoryE
     locked_by_actor: String(r.locked_by_actor),
     reason: String(r.reason ?? ''),
     acquired_at: String(r.acquired_at),
-  }));
+    expires_at: String(r.expires_at ?? ''),
+  };
+}
+
+/**
+ * Fase 4 lazy expiration: removes locks whose `expires_at` has passed and
+ * records a `LOCK_EXPIRED` audit event for each. Called before every lock
+ * check (stage, commit, acquire, renew, release, list), so an expired lock
+ * never blocks another branch.
+ */
+export function expireStaleLocks(
+  db: DatabaseSync,
+  repositoryId: string,
+  now: Date = new Date()
+): MemoryEditLock[] {
+  const nowIsoValue = now.toISOString();
+  const expired = (
+    db
+      .prepare(
+        `SELECT * FROM memory_edit_locks WHERE repository_id = ? AND expires_at IS NOT NULL AND expires_at <= ?`
+      )
+      .all(repositoryId, nowIsoValue) as Record<string, unknown>[]
+  ).map(mapLockRow);
+
+  for (const lock of expired) {
+    db.prepare(`DELETE FROM memory_edit_locks WHERE id = ?`).run(lock.id);
+    appendAuditLog(db, {
+      repositoryId,
+      branchId: lock.locked_by_branch_id,
+      actionType: 'LOCK_EXPIRED',
+      actorIdentity: 'System (Lock TTL)',
+      sourceOrigin: lock.locked_by_actor,
+      rationale: `Memory Edit Lock on '${lock.topic_key}' held by ${lock.locked_by_actor} expired at ${lock.expires_at}`,
+      diffPayload: {
+        topic_key: lock.topic_key,
+        locked_by_branch_id: lock.locked_by_branch_id,
+        locked_by_actor: lock.locked_by_actor,
+        acquired_at: lock.acquired_at,
+        expires_at: lock.expires_at,
+      },
+    });
+  }
+  return expired;
+}
+
+export function listMemoryLocks(db: DatabaseSync, repositoryId: string): MemoryEditLock[] {
+  expireStaleLocks(db, repositoryId);
+  const rows = db
+    .prepare(`SELECT * FROM memory_edit_locks WHERE repository_id = ? ORDER BY acquired_at DESC`)
+    .all(repositoryId) as Record<string, unknown>[];
+  return rows.map(mapLockRow);
 }
 
 export function getTopicLock(
@@ -124,24 +190,17 @@ export function getTopicLock(
   repositoryId: string,
   topicKey: string
 ): MemoryEditLock | null {
+  expireStaleLocks(db, repositoryId);
   const row = db
     .prepare(`SELECT * FROM memory_edit_locks WHERE repository_id = ? AND topic_key = ?`)
     .get(repositoryId, topicKey) as Record<string, unknown> | undefined;
-  if (!row) return null;
-  return {
-    id: String(row.id),
-    repository_id: String(row.repository_id),
-    topic_key: String(row.topic_key),
-    locked_by_branch_id: String(row.locked_by_branch_id),
-    locked_by_actor: String(row.locked_by_actor),
-    reason: String(row.reason ?? ''),
-    acquired_at: String(row.acquired_at),
-  };
+  return row ? mapLockRow(row) : null;
 }
 
 /**
  * Acquires a Memory Edit Lock on a critical topic_key for a specific AI Variant branch.
  * Other branches retain read-only access but cannot stage or commit mutations to this topic.
+ * The lock auto-expires after `ttlSeconds` (default 30 minutes) unless renewed.
  */
 export function acquireMemoryLock(
   db: DatabaseSync,
@@ -151,6 +210,7 @@ export function acquireMemoryLock(
     topicKey: string;
     actorIdentity: string;
     reason?: string;
+    ttlSeconds?: number;
   }
 ): MemoryEditLock {
   const branch = getBranch(db, input.branchId);
@@ -160,6 +220,7 @@ export function acquireMemoryLock(
   if (branch.is_main) {
     throw new Error('Main Brain cannot acquire branch edit locks directly.');
   }
+  const ttlSeconds = resolveLockTtlSeconds(input.ttlSeconds);
 
   const existing = getTopicLock(db, input.repositoryId, input.topicKey);
   if (existing) {
@@ -167,23 +228,27 @@ export function acquireMemoryLock(
       return existing;
     }
     throw new Error(
-      `Memory Edit Lock conflict: topic '${input.topicKey}' is locked by branch ${existing.locked_by_branch_id} (${existing.locked_by_actor})`
+      `Memory Edit Lock conflict: topic '${input.topicKey}' is locked by branch ${existing.locked_by_branch_id} (${existing.locked_by_actor}) until ${existing.expires_at}`
     );
   }
 
   const id = newId('lock');
-  const acquiredAt = nowIso();
+  const now = new Date();
+  const acquiredAt = now.toISOString();
+  const expiresAt = expiryFrom(now, ttlSeconds);
+  const reason = guardFreeText(input.reason ?? '', 'lock reason').value;
   db.prepare(
-    `INSERT INTO memory_edit_locks (id, repository_id, topic_key, locked_by_branch_id, locked_by_actor, reason, acquired_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO memory_edit_locks (id, repository_id, topic_key, locked_by_branch_id, locked_by_actor, reason, acquired_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     input.repositoryId,
     input.topicKey,
     input.branchId,
     input.actorIdentity,
-    input.reason ?? '',
-    acquiredAt
+    reason,
+    acquiredAt,
+    expiresAt
   );
 
   appendAuditLog(db, {
@@ -192,13 +257,61 @@ export function acquireMemoryLock(
     actionType: 'ACQUIRE_EDIT_LOCK',
     actorIdentity: input.actorIdentity,
     sourceOrigin: branch.name,
-    rationale: input.reason ?? `Locked topic '${input.topicKey}'`,
-    diffPayload: { topic_key: input.topicKey },
+    rationale: reason || `Locked topic '${input.topicKey}'`,
+    diffPayload: { topic_key: input.topicKey, ttl_seconds: ttlSeconds, expires_at: expiresAt },
   });
 
   return getTopicLock(db, input.repositoryId, input.topicKey)!;
 }
 
+/**
+ * Extends an active lock owned by `branchId`: new expiry = now + ttlSeconds
+ * (default 30 minutes). Expired or foreign locks cannot be renewed.
+ */
+export function renewMemoryLock(
+  db: DatabaseSync,
+  input: {
+    repositoryId: string;
+    branchId: string;
+    topicKey: string;
+    actorIdentity: string;
+    ttlSeconds?: number;
+  }
+): MemoryEditLock {
+  const ttlSeconds = resolveLockTtlSeconds(input.ttlSeconds);
+  const existing = getTopicLock(db, input.repositoryId, input.topicKey);
+  if (!existing) {
+    throw new Error(`No active Memory Edit Lock on '${input.topicKey}' to renew (it may have expired).`);
+  }
+  if (existing.locked_by_branch_id !== input.branchId) {
+    throw new Error(
+      `Cannot renew lock: topic '${input.topicKey}' is locked by another branch (${existing.locked_by_branch_id})`
+    );
+  }
+
+  const expiresAt = expiryFrom(new Date(), ttlSeconds);
+  db.prepare(`UPDATE memory_edit_locks SET expires_at = ? WHERE id = ?`).run(expiresAt, existing.id);
+  appendAuditLog(db, {
+    repositoryId: input.repositoryId,
+    branchId: input.branchId,
+    actionType: 'RENEW_EDIT_LOCK',
+    actorIdentity: input.actorIdentity,
+    sourceOrigin: input.branchId,
+    rationale: `Renewed lock on '${input.topicKey}' until ${expiresAt}`,
+    diffPayload: {
+      topic_key: input.topicKey,
+      previous_expires_at: existing.expires_at,
+      expires_at: expiresAt,
+      ttl_seconds: ttlSeconds,
+    },
+  });
+  return getTopicLock(db, input.repositoryId, input.topicKey)!;
+}
+
+/**
+ * Releases a lock. Non-owners are rejected unless `force: true` (operator /
+ * human path only — not exposed over MCP); forced releases record the reason.
+ */
 export function releaseMemoryLock(
   db: DatabaseSync,
   input: {
@@ -207,11 +320,13 @@ export function releaseMemoryLock(
     topicKey: string;
     actorIdentity: string;
     force?: boolean;
+    reason?: string;
   }
 ): boolean {
   const existing = getTopicLock(db, input.repositoryId, input.topicKey);
   if (!existing) return false;
-  if (existing.locked_by_branch_id !== input.branchId && !input.force) {
+  const isOwner = existing.locked_by_branch_id === input.branchId;
+  if (!isOwner && !input.force) {
     throw new Error(
       `Cannot release lock: topic '${input.topicKey}' is locked by another branch (${existing.locked_by_branch_id})`
     );
@@ -219,14 +334,26 @@ export function releaseMemoryLock(
 
   db.prepare(`DELETE FROM memory_edit_locks WHERE id = ?`).run(existing.id);
 
+  const forced = Boolean(input.force);
+  const reason = input.reason ? guardFreeText(input.reason, 'release reason').value : '';
   appendAuditLog(db, {
     repositoryId: input.repositoryId,
-    branchId: input.branchId,
+    branchId: input.branchId || existing.locked_by_branch_id,
     actionType: 'RELEASE_EDIT_LOCK',
     actorIdentity: input.actorIdentity,
-    sourceOrigin: input.branchId,
-    rationale: `Released lock on '${input.topicKey}'`,
-    diffPayload: { topic_key: input.topicKey, forced: Boolean(input.force) },
+    sourceOrigin: input.branchId || existing.locked_by_branch_id,
+    rationale:
+      reason ||
+      (forced && !isOwner
+        ? `Force released lock on '${input.topicKey}' held by ${existing.locked_by_actor}`
+        : `Released lock on '${input.topicKey}'`),
+    diffPayload: {
+      topic_key: input.topicKey,
+      forced,
+      previous_owner_branch_id: existing.locked_by_branch_id,
+      previous_owner_actor: existing.locked_by_actor,
+      ...(reason ? { reason } : {}),
+    },
   });
 
   return true;
