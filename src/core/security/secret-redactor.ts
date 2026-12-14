@@ -1,5 +1,5 @@
 /**
- * Secret Redaction Filter (Invariansi 4 — Secret Redaction).
+ * Secret Redaction Filter (Invariant 4 — Secret Redaction).
  *
  * Scans memory content (plain strings or JSON objects, recursively) for
  * credential patterns BEFORE anything is written to `working_context_changes`

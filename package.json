@@ -3,17 +3,21 @@
   "version": "1.0.0",
   "description": "ONE BRAIN. MANY AI BRAINS. Version Control System (VCS) for AI Knowledge & Memory Evolution.",
   "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "dev:server": "node --experimental-strip-types src/api/server.ts",
     "dev:mcp": "node --experimental-strip-types src/mcp/mcp-server.ts",
-    "seed": "node --experimental-strip-types src/scripts/seed.ts"
+    "seed": "node --experimental-strip-types src/scripts/seed.ts",
+    "mum": "node --experimental-strip-types src/cli/mum.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "cors": "^2.8.5",
     "express": "^5.1.0",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

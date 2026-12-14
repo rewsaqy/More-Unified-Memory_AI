@@ -32,7 +32,7 @@ export function serializeContent(content: Record<string, unknown> | string): str
 }
 
 /**
- * Fase 5: two memory states are equal when both are archived-or-live in the
+ * Phase 5: two memory states are equal when both are archived-or-live in the
  * same way and their content is identical in Canonical JSON. The lifecycle
  * label (`Active` vs `Modified`) is history metadata, not knowledge, so it is
  * deliberately ignored; key order in objects never matters.
@@ -156,7 +156,7 @@ export function appendAuditLog(
 ): AuditLogEntry {
   const id = newId('aud');
   const createdAt = nowIso();
-  // Invariansi 4: the audit trail must never persist a secret, whatever the caller passes.
+  // Invariant 4: the audit trail must never persist a secret, whatever the caller passes.
   const rationale = redactSecrets(entry.rationale, { strict: false }).value;
   const diffPayload = redactSecrets(entry.diffPayload ?? {}, { strict: false }).value;
   const payload = JSON.stringify(diffPayload);

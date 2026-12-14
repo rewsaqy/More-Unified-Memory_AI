@@ -44,7 +44,7 @@ function setup() {
   return { db, repository, mainBranch, dev, exp };
 }
 
-describe('Fase 6 — FTS5 memory search', () => {
+describe('Phase 6 — FTS5 memory search', () => {
   it('returns only effective versions: delta wins over base, Archived hidden unless requested, no cross-branch leak', () => {
     const { db, dev } = setup();
     const hits = searchMemories(db, dev.id, 'renderer');

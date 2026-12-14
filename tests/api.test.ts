@@ -78,7 +78,7 @@ describe('Brain Branch Explorer — REST API', () => {
   });
 });
 
-describe('Fase 7 — REST API security', () => {
+describe('Phase 7 — REST API security', () => {
   it('rejects requests without a valid token (401) and accepts a valid one (200)', async () => {
     const { server, baseUrl, repoId, authed } = await startTestServer();
     try {

@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 
 /**
- * Fase 7: strict input validation for every REST route. Malformed input is
+ * Phase 7: strict input validation for every REST route. Malformed input is
  * rejected with `400 { error, code: 'VALIDATION_ERROR', details[] }` — never a
  * stack trace or raw internal error.
  */
@@ -15,7 +15,7 @@ export const topicKeySchema = z
   .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), 'must not contain control characters');
 export const actorSchema = z.string().min(1).max(200);
 export const textSchema = z.string().max(4000);
-export const memoryContentSchema = z.union([z.string(), z.record(z.unknown())]);
+export const memoryContentSchema = z.union([z.string(), z.record(z.string(), z.unknown())]);
 export const syncModeSchema = z.enum(['Follow Main', 'Pinned Snapshot', 'Manual Sync']);
 export const resolutionSchema = z.enum([
   'Keep Main',
@@ -45,7 +45,7 @@ export function validate<T extends z.ZodTypeAny>(
     error: `Invalid request ${where}`,
     code: 'VALIDATION_ERROR',
     details: result.error.issues.map((issue) => ({
-      path: [where, ...issue.path].join('.'),
+      path: [where, ...issue.path.map(String)].join('.'),
       message: issue.message,
     })),
   };

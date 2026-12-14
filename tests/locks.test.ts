@@ -35,7 +35,7 @@ function forceExpire(db: ReturnType<typeof initializeDatabase>, topicKey: string
   );
 }
 
-describe('Fase 4 — Memory Edit Lock TTL', () => {
+describe('Phase 4 — Memory Edit Lock TTL', () => {
   it('sets a 30-minute default expiry and accepts a custom TTL', () => {
     const { db, repository, dev } = setup();
     const before = Date.now();
@@ -193,7 +193,7 @@ describe('Fase 4 — Memory Edit Lock TTL', () => {
     assert.equal(release.diff_payload.previous_owner_branch_id, dev.id);
   });
 
-  it('upgrades a pre-Fase-4 database idempotently, backfilling expires_at without data loss', () => {
+  it('upgrades a pre-Phase-4 database idempotently, backfilling expires_at without data loss', () => {
     const db = openDatabase(':memory:');
     db.exec(`
       CREATE TABLE repositories (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',

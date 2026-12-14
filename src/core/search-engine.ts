@@ -67,7 +67,7 @@ function scoreMemory(memory: EffectiveMemory, terms: string[]): { score: number;
 }
 
 /**
- * Fase 6: keyword search over a branch's EFFECTIVE knowledge.
+ * Phase 6: keyword search over a branch's EFFECTIVE knowledge.
  *
  * Committed memories are retrieved through the FTS5 index (scoped to the
  * repository), then intersected with the branch's effective memory set, so

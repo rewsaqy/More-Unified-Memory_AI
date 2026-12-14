@@ -37,7 +37,7 @@ const releaseBody = z.object({
   reason: textSchema.optional(),
 });
 
-/** Routes for Memory Edit Locks (with Fase 4 TTL, renew and forced release). */
+/** Routes for Memory Edit Locks (with Phase 4 TTL, renew and forced release). */
 export function registerLockRoutes(app: Express, db: DatabaseSync): void {
   app.post('/api/repositories/:repoId/locks', (req, res) => {
     const body = validate(acquireBody, req.body, res);

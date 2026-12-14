@@ -63,7 +63,7 @@ function rawDatabaseDump(db: ReturnType<typeof initializeDatabase>): string {
     .join('\n');
 }
 
-describe('Fase 2 — Secret Redaction (Invariansi 4)', () => {
+describe('Phase 2 — Secret Redaction (Invariant 4)', () => {
   it('redacts every supported secret pattern in strings and nested JSON', () => {
     const text = [
       `anthropic=${FAKE.anthropic}`,
@@ -202,7 +202,7 @@ describe('Fase 2 — Secret Redaction (Invariansi 4)', () => {
   });
 });
 
-describe('Fase 2 — Zero Direct Write & Branch Isolation (Invariansi 1 & 2)', () => {
+describe('Phase 2 — Zero Direct Write & Branch Isolation (Invariant 1 & 2)', () => {
   it('rejects direct stage/commit on Main Brain; only Selective Merge moves its version', () => {
     const { db, repository, mainBranch, dev } = setup();
     assert.throws(
@@ -284,7 +284,7 @@ describe('Fase 2 — Zero Direct Write & Branch Isolation (Invariansi 1 & 2)', (
   });
 });
 
-describe('Fase 2 — Prompt Injection & Poisoning Guard (Invariansi 3)', () => {
+describe('Phase 2 — Prompt Injection & Poisoning Guard (Invariant 3)', () => {
   it('frames injected instructions as untrusted data and cannot be escaped', () => {
     const { db, dev } = setup();
     const payload =

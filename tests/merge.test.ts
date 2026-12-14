@@ -39,7 +39,7 @@ function setup() {
   return { db, repository, mainBranch, mk };
 }
 
-describe('Fase 5 — Diff, Selective Merge & Sync hardening', () => {
+describe('Phase 5 — Diff, Selective Merge & Sync hardening', () => {
   it('same content with different key order is not an Update or Conflict', () => {
     const { db, mk } = setup();
     const dev = mk('Developer AI', 'Follow Main');

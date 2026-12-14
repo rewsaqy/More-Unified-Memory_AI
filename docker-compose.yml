@@ -1,0 +1,33 @@
+# One service: REST API + Web UI on http://localhost:4321, SQLite persisted in a named volume.
+#   docker compose up --build
+services:
+  brain:
+    build: .
+    image: brain-branch-explorer:local
+    ports:
+      # Bound to localhost by default: with an empty BRAIN_API_TOKEN the API is unauthenticated.
+      # Set BRAIN_API_TOKEN in .env before exposing it on other interfaces (e.g. "4321:4321").
+      - "127.0.0.1:4321:4321"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Pinned here so a local .env cannot move the database off the volume or change the port.
+      BRAIN_DB_PATH: /data/brain.db
+      PORT: "4321"
+    volumes:
+      - brain-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4321/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  brain-data:

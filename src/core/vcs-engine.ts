@@ -54,7 +54,7 @@ export function createAIVariant(db: DatabaseSync, input: CreateAIVariantInput): 
   if (!baseCp || baseCp.repository_id !== repo.id) {
     throw new Error(`Invalid base checkpoint: ${baseCheckpointId}`);
   }
-  // Invariansi 2: a new AI Variant may only inherit from a Main Brain checkpoint,
+  // Invariant 2: a new AI Variant may only inherit from a Main Brain checkpoint,
   // never from another AI Variant's private delta.
   const mainBranch = getMainBranch(db, repo.id);
   if (!mainBranch || baseCp.branch_id !== mainBranch.id) {
@@ -138,7 +138,7 @@ function mapLockRow(r: Record<string, unknown>): MemoryEditLock {
 }
 
 /**
- * Fase 4 lazy expiration: removes locks whose `expires_at` has passed and
+ * Phase 4 lazy expiration: removes locks whose `expires_at` has passed and
  * records a `LOCK_EXPIRED` audit event for each. Called before every lock
  * check (stage, commit, acquire, renew, release, list), so an expired lock
  * never blocks another branch.
@@ -471,7 +471,7 @@ export function stageMemoryChange(
       createdAt
     );
 
-    // Fase 3: every stage — including overwriting an existing draft — is audited by the engine.
+    // Phase 3: every stage — including overwriting an existing draft — is audited by the engine.
     appendAuditLog(db, {
       repositoryId: branch.repository_id,
       branchId: branch.id,
@@ -532,7 +532,7 @@ export function listWorkingContext(db: DatabaseSync, branchId: string): AIWorkin
 /**
  * Discards an uncommitted draft from the AI Working Context and records an
  * `UNSTAGE` audit event. Working context rows are drafts, not memory, so this
- * is the one legitimate row deletion (Invariansi 5).
+ * is the one legitimate row deletion (Invariant 5).
  */
 export function unstageMemoryChange(
   db: DatabaseSync,
@@ -833,7 +833,7 @@ export function syncBranchWithMain(
     }
   }
 
-  // Fase 5: a topic Main changed is only a conflict when this branch's own
+  // Phase 5: a topic Main changed is only a conflict when this branch's own
   // draft/delta disagrees with Main's new state (Canonical JSON). A branch whose
   // change was just merged into Main is therefore not held back by itself.
   const heldConflicts = mainChangedTopics.filter((topic) => {

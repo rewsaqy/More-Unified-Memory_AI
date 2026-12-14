@@ -99,7 +99,7 @@ export interface MemoryEditLock {
   locked_by_actor: string;
   reason: string;
   acquired_at: string;
-  /** ISO timestamp after which the lock no longer blocks other branches (Fase 4). */
+  /** ISO timestamp after which the lock no longer blocks other branches (Phase 4). */
   expires_at: string;
 }
 

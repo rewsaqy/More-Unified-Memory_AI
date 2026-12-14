@@ -29,7 +29,7 @@ import {
   serializeContent,
 } from './utils.ts';
 
-/** Canonical-JSON comparison (Fase 5): key order and lifecycle label never create a diff. */
+/** Canonical-JSON comparison (Phase 5): key order and lifecycle label never create a diff. */
 function contentEquals(a: AtomicMemoryUnit, b: AtomicMemoryUnit): boolean {
   return memoryStateEquals(a, b);
 }
@@ -212,7 +212,7 @@ export function selectiveMergeToMain(
     throw new Error('Selective Merge requires at least one selected memory topic.');
   }
 
-  // Fase 5: validate every selection up front, before anything is written.
+  // Phase 5: validate every selection up front, before anything is written.
   const seenTopics = new Set<string>();
   for (const sel of input.selections) {
     if (!sel || typeof sel.topic_key !== 'string' || sel.topic_key.length === 0) {
@@ -320,7 +320,7 @@ export function selectiveMergeToMain(
     );
   }
 
-  // Invariansi 4: everything entering Main Brain via merge (including manual edits)
+  // Invariant 4: everything entering Main Brain via merge (including manual edits)
   // passes the Secret Redaction + size guard before the new checkpoint is built.
   const warnings: string[] = [];
   for (const item of toApply) {

@@ -1,5 +1,5 @@
 /**
- * Prompt Injection & Poisoning Guard (Invariansi 3).
+ * Prompt Injection & Poisoning Guard (Invariant 3).
  *
  * Memory content is UNTRUSTED DATA. This module does two things only:
  *   1. Frames memory output handed to an AI so it is always presented as

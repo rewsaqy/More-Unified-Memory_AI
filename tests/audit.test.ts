@@ -38,7 +38,7 @@ function count(db: ReturnType<typeof initializeDatabase>, table: string): number
   return (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 }
 
-describe('Fase 3 — Audit Trail Lengkap & Soft-Delete (Invariansi 5)', () => {
+describe('Phase 3 — Complete Audit Trail & Soft-Delete (Invariant 5)', () => {
   it('records stage → unstage → stage → commit → archive → rollback with no missing rows', () => {
     const { db, repository, dev } = setup();
     const stage = (topicKey: string, operation: 'Add' | 'Update' | 'Delete', content?: string) =>

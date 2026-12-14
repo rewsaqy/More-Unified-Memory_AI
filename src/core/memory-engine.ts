@@ -46,7 +46,7 @@ export function createMainBrain(
   memories: AtomicMemoryUnit[];
   warnings?: string[];
 } {
-  // Invariansi 4: seed/initial memories pass the same boundary as every other write.
+  // Invariant 4: seed/initial memories pass the same boundary as every other write.
   const warnings: string[] = [];
   const description = guardFreeText(input.description ?? '', 'repository description');
   warnings.push(...description.warnings);
@@ -261,7 +261,7 @@ export function resolveMemoriesAtCheckpoint(
 /**
  * Resolves a Main Brain snapshot. The lineage walk is restricted to the Main
  * Brain branch, so a Base Layer can never pull in another AI Variant's delta
- * (Invariansi 2 — Strict Branch Isolation).
+ * (Invariant 2 — Strict Branch Isolation).
  */
 export function resolveMainSnapshot(
   db: DatabaseSync,

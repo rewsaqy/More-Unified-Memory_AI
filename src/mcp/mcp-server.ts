@@ -27,7 +27,7 @@ import { seedDemoRepository } from '../scripts/seed.ts';
 import { frameUntrustedMemoryData } from '../core/security/sanitizer.ts';
 
 /**
- * Explicit MCP tool allowlist (Invariansi 6 — Least Privilege MCP).
+ * Explicit MCP tool allowlist (Invariant 6 — Least Privilege MCP).
  * Selective Merge to Main Brain and Main Brain/repository creation are NEVER
  * MCP tools: those stay on the human paths (authenticated REST + Web UI).
  */
@@ -43,13 +43,13 @@ export const MCP_TOOL_ALLOWLIST = [
   'release_memory_lock',
   'diff_branch',
   'rollback_branch',
-  // Fase 8
+  // Phase 8
   'search_memories',
   'unstage_memory',
   'sync_branch',
 ] as const;
 
-/** Every tool result is framed as untrusted data (Invariansi 3). */
+/** Every tool result is framed as untrusted data (Invariant 3). */
 function framed(payload: unknown, tool: string) {
   return { content: [{ type: 'text' as const, text: frameUntrustedMemoryData(payload, tool) }] };
 }
@@ -124,7 +124,7 @@ export function createMcpServer(db: DatabaseSync): McpServer {
       branchId: z.string(),
       topicKey: z.string(),
       operation: z.enum(['Add', 'Update', 'Delete']),
-      proposedContent: z.union([z.record(z.unknown()), z.string()]).optional(),
+      proposedContent: z.union([z.record(z.string(), z.unknown()), z.string()]).optional(),
       actorIdentity: z.string(),
       rationale: z.string(),
     },
@@ -190,7 +190,7 @@ export function createMcpServer(db: DatabaseSync): McpServer {
     }
   );
 
-  // ---- Fase 8 ----
+  // ---- Phase 8 ----
 
   server.tool(
     'search_memories',

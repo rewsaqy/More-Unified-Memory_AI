@@ -31,7 +31,7 @@ function unframe(result: ToolResult): unknown {
   return JSON.parse(text.split('\n').slice(2, -1).join('\n'));
 }
 
-describe('Fase 8 — MCP least privilege', () => {
+describe('Phase 8 — MCP least privilege', () => {
   it('registers exactly the 14 allowlisted tools with valid schemas and no Main Brain write tools', async () => {
     const { client, server } = await connect();
     try {
