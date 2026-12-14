@@ -936,7 +936,7 @@ export const ContextInspector: React.FC<ContextInspectorProps> = ({
                     {activeNode.sync_mode === 'Follow Main'
                       ? 'Automatically advances base snapshot when Main Brain updates without conflicting with local deltas.'
                       : activeNode.sync_mode === 'Pinned Snapshot'
-                        ? 'Remains pinned to its exact Main Brain base checkpoint until you switch mode or manually sync.'
+                        ? 'Remains pinned to its exact Main Brain base checkpoint until you switch its sync mode.'
                         : 'Updates base snapshot only when you trigger Manual Sync.'}
                   </p>
 
