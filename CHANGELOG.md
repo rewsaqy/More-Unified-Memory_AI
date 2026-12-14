@@ -12,6 +12,8 @@ The format follows Keep a Changelog, and the project is still a prototype.
   Memory Checkpoint on the **OpenCode Memory** AI Variant:
   - visible user prompt, visible assistant response, session metadata, and
     tool names/statuses (not reasoning, tool inputs/outputs, or files);
+  - compaction-aware: after an OpenCode compaction the summary is stored as the
+    prompt (`message.compacted: true`) instead of dropping the turn;
   - per-session cursor in OpenCode plugin storage, so only new turns are saved;
   - subagent sessions are skipped;
   - MUM REST calls retry network errors and HTTP 5xx three times;

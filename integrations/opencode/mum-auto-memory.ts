@@ -35,6 +35,7 @@ interface Turn {
   tools: Array<{ name: string; status: string }>;
   startedAt: string;
   completedAt: string;
+  compacted: boolean;
 }
 
 const ACTOR = 'opencode-auto-memory';
@@ -197,28 +198,82 @@ function assistantTools(message: Json): Array<{ name: string; status: string }> 
     }));
 }
 
+function compactionText(message: Json): string {
+  const summary = typeof message.summary === 'string' ? message.summary.trim() : '';
+  const recent = typeof message.metadata?.recent === 'string' ? message.metadata.recent.trim() : '';
+  const body = summary || recent;
+  return body ? `[Compacted context]\n${body}` : '[Compacted context: summary unavailable]';
+}
+
+function createTurn(
+  createdAt: string,
+  user: string,
+  userMessageID: string,
+  compacted: boolean
+): Turn {
+  return {
+    user,
+    assistant: '',
+    userMessageID,
+    lastMessageID: '',
+    assistantMessageIDs: [],
+    tools: [],
+    startedAt: createdAt,
+    completedAt: createdAt,
+    compacted,
+  };
+}
+
 function collectTurns(messages: Json[], start: number): Turn[] {
   const turns: Turn[] = [];
   let current: Turn | null = null;
 
+  const pushCurrent = () => {
+    if (current) {
+      turns.push(current);
+      current = null;
+    }
+  };
+
   for (const message of messages.slice(start)) {
-    if (message.type === 'user') {
-      if (current) turns.push(current);
+    if (message.type === 'compaction') {
+      pushCurrent();
       const createdAt = toIso(message.time?.created);
-      current = {
-        user: typeof message.text === 'string' ? message.text.trim() : '',
-        assistant: '',
-        userMessageID: String(message.id),
-        lastMessageID: String(message.id),
-        assistantMessageIDs: [],
-        tools: [],
-        startedAt: createdAt,
-        completedAt: createdAt,
-      };
+      current = createTurn(
+        createdAt,
+        compactionText(message),
+        `compaction:${message.id}`,
+        true
+      );
+      current.lastMessageID = String(message.id);
       continue;
     }
 
-    if (message.type !== 'assistant' || !current) continue;
+    if (message.type === 'user') {
+      pushCurrent();
+      const createdAt = toIso(message.time?.created);
+      current = createTurn(
+        createdAt,
+        typeof message.text === 'string' ? message.text.trim() : '',
+        String(message.id),
+        false
+      );
+      current.lastMessageID = String(message.id);
+      continue;
+    }
+
+    if (message.type !== 'assistant') continue;
+
+    if (!current) {
+      // Some contexts begin with assistant messages after a compaction.
+      current = createTurn(
+        toIso(message.time?.created),
+        '[No user prompt available]',
+        `synthetic:${message.id}`,
+        true
+      );
+      current.lastMessageID = String(message.id);
+    }
 
     const text = assistantText(message);
     if (text) {
@@ -230,7 +285,7 @@ function collectTurns(messages: Json[], start: number): Turn[] {
     current.completedAt = toIso(message.time?.completed ?? message.time?.created);
   }
 
-  if (current) turns.push(current);
+  pushCurrent();
   return turns.filter((turn) => turn.user || turn.assistant || turn.tools.length > 0);
 }
 
@@ -246,6 +301,12 @@ function findStart(messages: Json[], cursor: string | undefined): number {
 
   for (let index = messages.length - 1; index >= 0; index--) {
     if (messages[index].type === 'user') return index;
+  }
+
+  // A compacted context may no longer contain the user prompt. Capture from
+  // the compaction summary instead of dropping the completed assistant turn.
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].type === 'compaction') return index;
   }
   return messages.length;
 }
@@ -300,6 +361,7 @@ function buildContent(session: Json, turn: Turn): Json {
       assistant_ids: turn.assistantMessageIDs,
       started_at: turn.startedAt,
       completed_at: turn.completedAt,
+      compacted: turn.compacted,
     },
     user: turn.user,
     assistant: turn.assistant,
@@ -312,13 +374,14 @@ async function saveTurn(session: Json, turn: Turn): Promise<void> {
   const branch = await getBranch(repository);
   const topicKey = topicKeyFor(String(session.id), turn);
   const rationale = `OpenCode auto-memory: ${session.title || session.id} (${turn.userMessageID})`;
+  const content = buildContent(session, turn);
 
   await mumRequest(`/api/branches/${branch.id}/working-context`, {
     method: 'POST',
     body: JSON.stringify({
       topicKey,
       operation: 'Add',
-      proposedContent: buildContent(session, turn),
+      proposedContent: content,
       actorIdentity: ACTOR,
       rationale,
     }),

@@ -84,6 +84,10 @@ the wrong repository.
   so helper agents do not create their own memory branches.
 - **Only new turns.** A cursor per session is kept in OpenCode plugin storage;
   the next event captures messages after the cursor.
+- **Compaction-aware.** When OpenCode compacts a session, the compaction summary
+  is stored as the turn's prompt instead of losing the context, and a completed
+  assistant turn is still captured even if the original user prompt is gone.
+  Such memories carry `message.compacted: true`.
 - **Retries.** MUM API calls are retried up to 3 times for network errors and
   HTTP 5xx responses. A turn is dropped with a logged error if MUM stays
   unreachable; it is not spooled to disk.
