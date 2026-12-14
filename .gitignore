@@ -6,3 +6,4 @@ web/dist/
 *.db-wal
 .DS_Store
 *.tsbuildinfo
+dist/

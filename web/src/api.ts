@@ -8,12 +8,43 @@ import type {
   SyncMode,
 } from './types';
 
+const TOKEN_KEY = 'mum.apiToken';
+
+/**
+ * The `mum` CLI opens the UI with `#token=<api token>`. The fragment never
+ * reaches the server or its logs; we keep the token in localStorage and strip
+ * it from the address bar immediately.
+ */
+function initApiToken(): string | null {
+  try {
+    const match = /(?:^#|&)token=([^&]+)/.exec(window.location.hash);
+    if (match) {
+      window.localStorage.setItem(TOKEN_KEY, decodeURIComponent(match[1]));
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+const apiToken = initApiToken();
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}),
+      ...(options?.headers ?? {}),
+    },
   });
-  const data = await res.json();
+  if (res.status === 401) {
+    throw new Error(
+      'Unauthorized: open the sign-in link printed by `mum` in your terminal (or run `mum token`).'
+    );
+  }
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }

@@ -14,7 +14,8 @@ All scripts run TypeScript directly with `node --experimental-strip-types`.
 | `npm run dev:server` | `node --experimental-strip-types src/api/server.ts` | REST API + built web UI |
 | `npm run dev:mcp` | `node --experimental-strip-types src/mcp/mcp-server.ts` | MCP server over stdio |
 | `npm run seed` | `node --experimental-strip-types src/scripts/seed.ts` | Project Nebula demo data (idempotent) |
-| `npm run mum` | `node --experimental-strip-types src/cli/mum.ts` | `mum` launcher (see below) |
+| `npm run mum` | `node --experimental-strip-types src/cli/mum.ts` | `mum` launcher from a checkout (see below) |
+| `npm run build` | `build:server` + `build:web` | Compiles `src/` to `dist/` (`tsconfig.build.json`) and builds `web/dist`; runs automatically on `npm pack` / `npm publish` (`prepack`) |
 | `npm test` | `node --experimental-strip-types --test tests/*.test.ts` | Test suite |
 
 The REST server and the MCP server both run the database migrations and seed
@@ -63,8 +64,11 @@ Other behavior:
   fragment is never sent to the server. Without a stored token the UI's API
   calls receive `401`.
 
-### `mum` launcher (`npm run mum`)
+### `mum` launcher (`mum` / `npm run mum`)
 
+Installed globally (`npm install -g <package>`) the command is simply `mum`
+(`bin` → `dist/cli/mum.js`). Node cannot strip TypeScript types under
+`node_modules`, which is why the published package ships compiled JavaScript.
 `src/cli/mum.ts` starts the REST API and the built web UI (`web/dist`, build it
 first) with a generated token, prints a sign-in link, and opens the browser.
 Subcommands: `mum mcp` (MCP over stdio), `mum token [--rotate]`, `mum update`,
@@ -84,9 +88,16 @@ Subcommands: `mum mcp` (MCP over stdio), `mum token [--rotate]`, `mum update`,
 | `NO_COLOR` | *(unset)* | Disables ANSI colors. |
 
 Update check: at most once every 12 hours `mum` fetches
-`https://registry.npmjs.org/<package>/latest`. Only a global npm install is
-upgraded (`npm install -g <package>@<version>`, then restart); otherwise it
-prints that a newer version is available. Network errors are ignored.
+`<registry>/<package>/latest`, where `<registry>` is `npm_config_registry`
+(default `https://registry.npmjs.org`). A global install is detected from the
+on-disk layout (`<prefix>/lib/node_modules/<package>` with `<prefix>/bin/mum`
+pointing at it; `npx` caches and project-local installs never count) and is
+upgraded with `npm install -g --prefix <prefix> <package>@<version>`, after
+which `mum` restarts itself on the new version with the same arguments. If the
+install fails (e.g. permissions), `mum` prints the manual command and keeps
+running the current version. Otherwise it only prints that a newer version is
+available. Network errors are ignored. `mum mcp` never checks for updates
+(stdout belongs to the MCP protocol).
 
 The sign-in link contains the token. Treat terminal scrollback and shared
 screens accordingly, and rotate with `mum token --rotate` (restart `mum`

@@ -28,6 +28,7 @@ AI's "brain" visually.
 
 - [Overview](#overview)
 - [Six Security Invariants](#six-security-invariants)
+- [Install with npm (`mum`)](#install-with-npm-mum)
 - [Quick Start (Local)](#quick-start-local)
 - [Run with Docker](#run-with-docker)
 - [Configuration](#configuration)
@@ -90,13 +91,52 @@ non-negotiable. Full text: [`AGENTS.md`](AGENTS.md#3-six-absolute-security-invar
 6. **Least Privilege MCP** — MCP exposes an explicit allowlist of 14 tools.
    Selective Merge and Main Brain creation are **not** MCP tools.
 
+## Install with npm (`mum`)
+
+> The package is prepared for npm (`npm pack` / `npm publish`) but is **not
+> published yet**; the package name in `package.json` is still a placeholder.
+
+```bash
+npm install -g brain-branch-explorer   # requires Node.js 22.16+
+mum
+```
+
+`mum` starts the local server and prints a clickable sentence — **"Click here
+to sign in and open Brain Branch Explorer"** — and opens your browser on it.
+The link carries your private API token in the `#token=` fragment, so you are
+signed in immediately. Other commands:
+
+```bash
+mum mcp               # MCP server over stdio (for Claude Desktop, Cursor, ...)
+mum token [--rotate]  # show or regenerate the local API token
+mum update            # check npm and install the latest version now
+mum --help            # all options (--port, --host, --no-open, --no-update, --no-demo)
+```
+
+**Automatic updates:** on start (at most every 12 hours) `mum` asks the npm
+registry for a newer release. For a global install it runs
+`npm install -g --prefix <the same prefix> <package>@<version>` and restarts
+itself on the new version. Turn it off with `--no-update`, `MUM_NO_UPDATE=1`,
+or `"autoUpdate": false` in `~/.mum/config.json`.
+
+MCP client configuration with the installed CLI:
+
+```json
+{
+  "mcpServers": {
+    "brain-branch-explorer": { "command": "mum", "args": ["mcp"] }
+  }
+}
+```
+
 ## Quick Start (Local)
 
 Requirements: Node.js **22.16 or newer** (`engines.node` is `>=22.16`; earlier
 22.x releases ship `node:sqlite` without FTS5, which the search index needs). All
-scripts run TypeScript directly with `node --experimental-strip-types`, so
-there is no build step for the backend. `node:sqlite` still prints an
-experimental warning at runtime.
+development scripts run TypeScript directly with `node --experimental-strip-types`,
+so there is no build step for local development (`npm run build` only produces
+the publishable `dist/` + `web/dist`). `node:sqlite` still prints an
+experimental warning at runtime (the `mum` launcher hides it).
 
 ```bash
 # 1. Install dependencies (root + web UI)
@@ -123,8 +163,9 @@ npm run dev:mcp
 
 ### One-command launcher: `mum`
 
-`src/cli/mum.ts` starts everything with one command. From a checkout it runs as
-`npm run mum -- <args>` (no `bin` entry is published yet):
+`src/cli/mum.ts` is the `mum` command (`bin` in `package.json`, compiled to
+`dist/cli/mum.js` by `npm run build`; `npm pack` / `npm publish` build it
+automatically through `prepack`). From a checkout run it without building:
 
 ```bash
 cd web && npm run build && cd ..   # mum serves the built UI from web/dist
@@ -147,11 +188,13 @@ npm run mum -- --help
   token from the `#token=` fragment, stores it in `localStorage`, removes it
   from the address bar, and sends it as `Authorization: Bearer` on every API
   call. The fragment is never sent to the server.
-- At most every 12 hours it asks the npm registry for a newer release; only a
-  global npm install is upgraded automatically. Disable with `--no-update`,
-  `MUM_NO_UPDATE=1`, or `"autoUpdate": false` in `config.json`.
+- At most every 12 hours it asks the npm registry (your configured
+  `npm_config_registry`, default `registry.npmjs.org`) for a newer release;
+  only a global npm install is upgraded automatically, into the same prefix,
+  followed by a restart. Disable with `--no-update`, `MUM_NO_UPDATE=1`, or
+  `"autoUpdate": false` in `config.json`.
 
-Example MCP client configuration:
+Example MCP client configuration from a source checkout:
 
 ```json
 {
@@ -355,7 +398,7 @@ error. Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md#database-migrations).
 
 ```bash
 npx tsc --noEmit            # type-check the backend
-npm test                    # node --test: 53 tests in 10 files
+npm test                    # node --test: 54 tests in 10 files
 cd web && npm run build     # tsc -b + vite build
 ```
 

@@ -53,6 +53,12 @@ jobs:
         run: npm run build
         working-directory: web
 
+      - name: Build publishable package (dist/ + web/dist) and dry-run pack
+        run: |
+          npm run build:server
+          node dist/cli/mum.js --version
+          npm pack --dry-run --ignore-scripts
+
       - name: Audit root dependencies (high/critical)
         run: npm audit --audit-level=high
 

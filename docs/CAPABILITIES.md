@@ -11,7 +11,7 @@ Stack       : TypeScript + Node.js >= 22.16 (node:sqlite with FTS5, --experiment
               React 19 + Vite 6 (web UI)
 Status      : Working, verified prototype
               - npx tsc --noEmit: passes (strict)
-              - npm test: 53 tests pass, 0 fail (13 suites, 10 files)
+              - npm test: 54 tests pass, 0 fail (13 suites, 10 files)
               - cd web && npm run build: passes (tsc -b + vite build)
               - verified locally on Node v26.15.0; Node 22 is covered by CI
                 (.github/workflows/ci.yml), whose first run is still pending
@@ -256,8 +256,9 @@ How to run: see README.md (Quick Start, Docker) and docs/OPERATIONS.md.
     ^1.32.2). package.json engines.node >= 22.16 (first 22.x whose
     node:sqlite ships FTS5).
 
-[x] `mum` launcher (src/cli/, run with `npm run mum`; no published bin
-    yet): starts REST API + built web UI on 127.0.0.1:4321 (next free
+[x] `mum` launcher (src/cli/; npm `bin` "mum" -> dist/cli/mum.js, built
+    by `npm run build` / prepack; `npm install -g <package>` then `mum`;
+    from a checkout `npm run mum`; not yet published to npm): starts REST API + built web UI on 127.0.0.1:4321 (next free
     port, reuses a running MUM server), always with a bearer token
     generated into <MUM_HOME>/config.json (MUM_HOME default ~/.mum, dir
     0700, file 0600; BRAIN_API_TOKEN overrides), default database
@@ -335,7 +336,7 @@ Other limitations:
   src/scripts/seed.ts            Project Nebula demo
   src/cli/*.ts                   `mum` launcher (mum, config, update, terminal)
   web/src/App.tsx, web/src/components/  web UI
-  tests/*.test.ts                53 tests in 10 files (api, audit, cli,
+  tests/*.test.ts                54 tests in 10 files (api, audit, cli,
                                  engine, locks, mcp, merge, migrations,
                                  search, security)
   Dockerfile, docker-compose.yml, .dockerignore, .env.example

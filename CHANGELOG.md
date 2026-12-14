@@ -34,7 +34,16 @@ The format follows Keep a Changelog, and the project is still a prototype.
   prints a `#token=` sign-in link (OSC 8 hyperlink; `MUM_NO_HYPERLINKS`,
   `FORCE_HYPERLINK`) and opens the browser; subcommands `mcp`,
   `token [--rotate]`, `update`; npm update check at most every 12 hours
-  (`MUM_NO_UPDATE=1` to skip). `tests/cli.test.ts` — 5 tests.
+  (`MUM_NO_UPDATE=1` to skip). `tests/cli.test.ts` — 6 tests.
+- npm packaging: `bin` `mum` → `dist/cli/mum.js`, `files` (dist, web/dist,
+  README, LICENSE, .env.example), `npm run build` (`tsconfig.build.json`
+  with `rewriteRelativeImportExtensions`, plus the web build) wired to
+  `prepack`. Verified with `npm pack` + `npm install -g` into a temporary
+  prefix (server, auth, UI and `mum mcp` from the installed package).
+- Auto-update: honors `npm_config_registry`, detects a global install from
+  the on-disk layout (npm masks secret-looking path segments in
+  `npm root -g` output) and upgrades into the same prefix, then restarts.
+  Verified end to end with a local test registry (1.0.0 → 1.0.1).
 - Web UI (`web/src/api.ts`): reads the API token from a `#token=` link,
   stores it in `localStorage`, strips it from the address bar, and sends
   `Authorization: Bearer` on every API call.
@@ -71,7 +80,7 @@ The format follows Keep a Changelog, and the project is still a prototype.
 
 ### Notes
 
-- Gate: `tsc --noEmit` passes, 53 tests pass (41 + 7 migrations + 5 CLI),
+- Gate: `tsc --noEmit` passes, 54 tests pass (41 + 7 migrations + 6 CLI),
   web build passes,
   verified on Node v26.15.0. A copy of a real pre-Phase-4 database migrated
   with every row kept (1 baseline, 2–3 applied).

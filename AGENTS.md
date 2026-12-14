@@ -53,9 +53,9 @@ has moved on since then:
 | Database schema | 7 core tables + `memory_search_index` (FTS5) + `schema_migrations`, managed by `src/db/migrations/` (3 migrations) |
 | REST API | 20 endpoints under `/api/*` (adds memory search and lock renew); bearer token via `BRAIN_API_TOKEN` |
 | MCP server | 14 tools (`MCP_TOOL_ALLOWLIST`); no Selective Merge, no Main Brain creation |
-| Tests | 53 passing tests in `tests/` (10 files) |
+| Tests | 54 passing tests in `tests/` (10 files) |
 | Packaging / CI | `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml` (Node 22.16.0 + latest 22.x; Docker image and first CI run not yet confirmed); `engines.node >=22.16` (first 22.x with FTS5 in `node:sqlite`) |
-| CLI | `mum` launcher in `src/cli/` (`npm run mum`): starts API + web UI with a generated token stored in `<MUM_HOME>/config.json` (default `~/.mum`), prints a `#token=` sign-in link; `mum mcp`, `mum token`, `mum update` |
+| CLI | `mum` launcher in `src/cli/`, npm `bin` `mum` → `dist/cli/mum.js` (`npm install -g <package>` then `mum`; `npm run mum` from a checkout; not yet published): starts API + web UI with a generated token stored in `<MUM_HOME>/config.json` (default `~/.mum`), prints a clickable `#token=` sign-in link and opens the browser; auto-update from npm for global installs; `mum mcp`, `mum token`, `mum update` |
 | Web UI | Sends the API token as a bearer header (token from a `#token=` link, kept in `localStorage`; `web/src/api.ts`); otherwise as at baseline: does not use search or lock TTL/renew yet (Phase 9) |
 
 For details see `docs/CAPABILITIES.md`; the running code remains the source
