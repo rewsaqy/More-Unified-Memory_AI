@@ -2,7 +2,7 @@
 MUM / BRAIN BRANCH EXPLORER - RINGKASAN SEMUA YANG SUDAH BISA DILAKUKAN
 ================================================================================
 Repo        : rewsaqy/More-Unified-Memory_AI
-Commit acuan: b4655ff (Merge branch 'main')
+Commit acuan: 42d7e18 (baseline) + Fase 1 (restrukturisasi struktur & Canonical JSON)
 Lisensi     : MIT
 Stack       : TypeScript + Node.js (node:sqlite) + Express + MCP SDK (backend)
               React + Vite (web UI)
@@ -49,7 +49,7 @@ Jalankan MCP server (stdio, untuk client AI seperti Claude/Cursor/dll):
        "mcpServers": {
          "brain-branch-explorer": {
            "command": "node",
-           "args": ["--experimental-strip-types", "src/mcp-server.ts"],
+           "args": ["--experimental-strip-types", "src/mcp/mcp-server.ts"],
            "cwd": "<path-ke-repo-More-Unified-Memory_AI>",
            "env": { "BRAIN_DB_PATH": "<path-ke-file-brain.db>" }
          }
@@ -193,7 +193,10 @@ Jalankan test:
 
 CATATAN JUJUR: "semantic diff" saat ini adalah diff struktural per
 topic_key (isi dibandingkan persis). Belum ada pemahaman makna,
-embedding, atau pencarian kemiripan.
+embedding, atau pencarian kemiripan. Sejak Fase 1, perbandingan isi
+memakai Canonical JSON sehingga perbedaan urutan key tidak lagi
+menghasilkan false-positive diff; data lama tetap dibaca dengan benar
+tanpa ditulis ulang.
 
 ================================================================================
 5. REST API - 18 ENDPOINT (SUDAH BISA)
@@ -305,8 +308,6 @@ Membuat repository baru juga belum ada di MCP/UI (hanya engine + REST).
     deployment multi-instance yang berat.
 [ ] Lock tidak punya masa berlaku/TTL: lock yang terlupa akan menggantung
     sampai dilepas manual/force.
-[ ] Perbandingan isi memakai JSON.stringify apa adanya: urutan key yang
-    berbeda pada isi yang sama bisa terbaca sebagai perubahan.
 [ ] Stage/unstage working context belum tercatat di audit log
     (yang tercatat: checkpoint, lock, sync, rollback, merge, dll).
 [ ] README.md repo masih menyebut "base app belum dirilis" - sudah
@@ -320,21 +321,26 @@ Membuat repository baru juga belum ada di MCP/UI (hanya engine + REST).
 ================================================================================
   README.md                  konsep produk + panduan cara pakai (perlu update
                              status proyeknya)
-  ARCHITECTURE.md            glosarium, invariant, dan skema Phase 1
-  FITUR-YANG-SUDAH-BISA.txt  file ini
-  src/types.ts               tipe data inti (memori, branch, checkpoint, ...)
-  src/db/schema.ts           skema SQLite 7 tabel
-  src/engine/phase1-*.ts     fondasi: Main Brain, resolver Base+Delta
-  src/engine/phase2-*.ts     VCS: branch, working context, lock, sync, rollback
-  src/engine/phase3-*.ts     Brain Diff 3-arah + Selective Merge
-  src/server.ts              REST API (18 endpoint) + serve web/dist
-  src/mcp-server.ts          MCP server (11 tool, stdio)
-  src/seed.ts                data demo Project Nebula
+  docs/ARCHITECTURE.md       cetak biru arsitektur lengkap
+  docs/CAPABILITIES.md       file ini
+  docs/EXECUTION_PLAN_PHASE_1_TO_10.md  rencana eksekusi Fase 1-10
+  AGENTS.md                  aturan eksekusi + 6 invariansi keamanan
+  src/core/canonical-json.ts   serialisasi JSON deterministik (key terurut)
+  src/core/memory-engine.ts    fondasi: Main Brain, resolver Base+Delta
+  src/core/vcs-engine.ts       VCS: branch, working context, lock, sync, rollback
+  src/core/diff-merge-engine.ts  Brain Diff 3-arah + Selective Merge
+  src/db/connection.ts        pembukaan database + PRAGMA
+  src/db/schema.ts            skema SQLite 7 tabel
+  src/api/routes/             handler REST per sumber daya
+  src/api/server.ts              REST API (18 endpoint) + serve web/dist
+  src/mcp/mcp-server.ts          MCP server (11 tool, stdio)
+  src/scripts/seed.ts                data demo Project Nebula
+  src/types/index.ts             tipe data inti (memori, branch, checkpoint, ...)
   web/src/App.tsx            UI utama Brain Branch Explorer
   web/src/components/BranchGraph.tsx      visual pohon cabang/checkpoint
   web/src/components/DiffViewerModal.tsx  Brain Diff Viewer + merge
-  tests/engine.test.ts       test Phase 1-3 (4 test)
-  tests/api.test.ts          test REST API end-to-end (1 test)
+  tests/engine.test.ts       test engine Phase 1-3
+  tests/api.test.ts          test REST API end-to-end
 
 ================================================================================
 Satu pusat ingatan, banyak versi AI yang berkembang secara independen.

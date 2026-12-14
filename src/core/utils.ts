@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { canonicalJsonStringify } from './canonical-json.ts';
 import type {
   AIVariant,
   AtomicMemoryUnit,
   AuditLogEntry,
   MainBrain,
   MemoryCheckpoint,
-} from '../types.ts';
+} from '../types/index.ts';
 
 export function newId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID()}`;
@@ -26,7 +27,7 @@ export function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T
 }
 
 export function serializeContent(content: Record<string, unknown> | string): string {
-  return typeof content === 'string' ? JSON.stringify(content) : JSON.stringify(content);
+  return canonicalJsonStringify(content);
 }
 
 export function deserializeContent(raw: string): Record<string, unknown> | string {

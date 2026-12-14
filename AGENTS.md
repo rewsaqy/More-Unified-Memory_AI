@@ -11,9 +11,7 @@ Dokumen acuan resmi (baca dalam urutan ini setiap sesi):
 1. `AGENTS.md` — file ini (aturan kerja + invariansi keamanan).
 2. `docs/ARCHITECTURE.md` — cetak biru arsitektur & target struktur repo.
 3. `docs/EXECUTION_PLAN_PHASE_1_TO_10.md` — rencana eksekusi Fase 1–10.
-4. `docs/CAPABILITIES.md` — ringkasan kemampuan repo saat ini
-   (hasil Fase 1; sebelum Fase 1 dieksekusi, isinya berada di
-   `FITUR-YANG-SUDAH-BISA.txt` di root repo).
+4. `docs/CAPABILITIES.md` — ringkasan kemampuan repo saat ini.
 
 Jika dokumen-dokumen di atas saling bertentangan dengan kode yang ada,
 **kode yang berjalan adalah sumber kebenaran untuk kondisi saat ini** dan

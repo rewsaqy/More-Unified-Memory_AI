@@ -35,7 +35,7 @@ terstandar lebih dulu sebelum UI visual menjadi fokus.
 
 ---
 
-## 2. Kondisi Repo Saat Ini (Baseline Faktual)
+## 2. Kondisi Repo Saat Baseline (Sebelum Fase 1)
 
 Fakta yang sudah berjalan pada baseline (bukan target):
 
@@ -158,11 +158,11 @@ Ketentuan struktur:
 7. `web/tsconfig.tsbuildinfo` adalah artefak build dan tidak boleh
    ter-track; `.gitignore` menutup `*.tsbuildinfo` pada pembersihan Fase 1.
 
-Selama transisi Fase 1, file lama di root (`ARCHITECTURE.md` versi ringkas
-dan `FITUR-YANG-SUDAH-BISA.txt`) dipindahkan ke `docs/` (dan yang terakhir
-diganti nama menjadi `CAPABILITIES.md`) dengan `git mv` agar riwayat tetap
-terbaca. `ROADMAP.md` hanya dipindahkan **jika ada** saat eksekusi Fase 1;
-pada baseline file tersebut tidak ada di repo.
+Pada Fase 1, file lama di root dipindahkan ke `docs/` dengan `git mv` agar
+riwayat tetap terbaca: `FITUR-YANG-SUDAH-BISA.txt` menjadi
+`CAPABILITIES.md`, sedangkan `ARCHITECTURE.md` versi ringkas diselaraskan
+ke dokumen ini lalu dihapus dari root. `ROADMAP.md` tidak dipindahkan
+karena file tersebut tidak ada di repo pada saat Fase 1 dieksekusi.
 
 ---
 
@@ -281,7 +281,7 @@ tanpa saling merusak.
   konflik tetap menahan sinkronisasi kecuali dipaksa secara eksplisit
   lewat parameter API.
 
-### 6.3 Canonical JSON Serialization (target Fase 1)
+### 6.3 Canonical JSON Serialization (Fase 1)
 
 Untuk menghilangkan *false-positive* diff akibat urutan properti objek,
 seluruh penyimpanan dan perbandingan konten memakai satu serialisasi

@@ -1,97 +1,23 @@
-import cors from 'cors';
-import express from 'express';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import type { Express } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
-import { initializeDatabase } from './db/schema.ts';
+import { getBranch } from '../../core/memory-engine.ts';
 import {
-  createMainBrain,
-  getAuditTrail,
-  getBranch,
-  getMainBrain,
-  listAllRepoCheckpoints,
-  listBranches,
-  listEffectiveMemories,
-  listMainBrains,
-} from './engine/phase1-foundation.ts';
-import {
-  acquireMemoryLock,
   commitCheckpoint,
   createAIVariant,
-  listMemoryLocks,
   listWorkingContext,
-  releaseMemoryLock,
   rollbackBranch,
   setSyncMode,
   stageMemoryChange,
   syncBranchWithMain,
   unstageMemoryChange,
-} from './engine/phase2-vcs.ts';
+} from '../../core/vcs-engine.ts';
 import {
   computeBranchDiff,
   selectiveMergeToMain,
-} from './engine/phase3-diff-merge.ts';
-import { seedDemoRepository } from './seed.ts';
+} from '../../core/diff-merge-engine.ts';
 
-export function createApp(db: DatabaseSync) {
-  const app = express();
-  app.use(cors());
-  app.use(express.json({ limit: '2mb' }));
-
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'brain-branch-explorer' });
-  });
-
-  app.get('/api/repositories', (_req, res) => {
-    res.json({ repositories: listMainBrains(db) });
-  });
-
-  app.post('/api/repositories', (req, res) => {
-    try {
-      const { name, description, actorIdentity, initialMemories } = req.body;
-      const created = createMainBrain(db, {
-        name,
-        description,
-        actorIdentity: actorIdentity || 'human@user',
-        initialMemories,
-      });
-      res.status(201).json(created);
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-    }
-  });
-
-  app.get('/api/repositories/:repoId/overview', (req, res) => {
-    const repo = getMainBrain(db, req.params.repoId);
-    if (!repo) {
-      res.status(404).json({ error: 'Main Brain not found' });
-      return;
-    }
-
-    const branches = listBranches(db, repo.id).map((b) => {
-      const effective = listEffectiveMemories(db, b.id, { includeUncommitted: false });
-      const working = listWorkingContext(db, b.id);
-      return {
-        ...b,
-        effective_memory_count: effective.length,
-        delta_memory_count: effective.filter((m) => m.source_layer === 'delta').length,
-        uncommitted_count: working.length,
-      };
-    });
-
-    const checkpoints = listAllRepoCheckpoints(db, repo.id);
-    const locks = listMemoryLocks(db, repo.id);
-    const auditLogs = getAuditTrail(db, repo.id).slice(0, 50);
-
-    res.json({
-      repository: repo,
-      branches,
-      checkpoints,
-      locks,
-      audit_logs: auditLogs,
-    });
-  });
-
+/** Routes for AI Variants (branches) and their VCS operations. */
+export function registerBranchRoutes(app: Express, db: DatabaseSync): void {
   app.post('/api/repositories/:repoId/branches', (req, res) => {
     try {
       const { name, roleDescription, syncMode, pinnedCheckpointId, actorIdentity } = req.body;
@@ -106,20 +32,6 @@ export function createApp(db: DatabaseSync) {
       res.status(201).json({ branch });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
-    }
-  });
-
-  app.get('/api/branches/:branchId/memories', (req, res) => {
-    try {
-      const includeUncommitted = req.query.includeUncommitted !== 'false';
-      const includeArchived = req.query.includeArchived === 'true';
-      const memories = listEffectiveMemories(db, req.params.branchId, {
-        includeUncommitted,
-        includeArchived,
-      });
-      res.json({ memories });
-    } catch (err) {
-      res.status(404).json({ error: (err as Error).message });
     }
   });
 
@@ -237,59 +149,5 @@ export function createApp(db: DatabaseSync) {
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
-  });
-
-  app.post('/api/repositories/:repoId/locks', (req, res) => {
-    try {
-      const { branchId, topicKey, actorIdentity, reason } = req.body;
-      const lock = acquireMemoryLock(db, {
-        repositoryId: req.params.repoId,
-        branchId,
-        topicKey,
-        actorIdentity: actorIdentity || 'ai-agent',
-        reason,
-      });
-      res.status(201).json({ lock });
-    } catch (err) {
-      res.status(409).json({ error: (err as Error).message });
-    }
-  });
-
-  app.delete('/api/repositories/:repoId/locks/:topicKey', (req, res) => {
-    try {
-      const { branchId, actorIdentity, force } = req.body ?? {};
-      const released = releaseMemoryLock(db, {
-        repositoryId: req.params.repoId,
-        branchId: branchId || '',
-        topicKey: req.params.topicKey,
-        actorIdentity: actorIdentity || 'human@user',
-        force: Boolean(force),
-      });
-      res.json({ released });
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-    }
-  });
-
-  app.get('/api/repositories/:repoId/audit', (req, res) => {
-    const branchId = req.query.branchId ? String(req.query.branchId) : undefined;
-    res.json({ audit_logs: getAuditTrail(db, req.params.repoId, branchId) });
-  });
-
-  // Serve built frontend if present
-  const webDist = path.resolve(process.cwd(), 'web/dist');
-  app.use(express.static(webDist));
-
-  return app;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const dbPath = process.env.BRAIN_DB_PATH ?? 'brain.db';
-  const port = Number(process.env.PORT ?? 4321);
-  const db = initializeDatabase(dbPath);
-  seedDemoRepository(db);
-  const app = createApp(db);
-  app.listen(port, () => {
-    console.log(`Brain Branch Explorer API listening on http://localhost:${port}`);
   });
 }

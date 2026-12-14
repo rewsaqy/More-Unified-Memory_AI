@@ -3,7 +3,50 @@
 Semua perubahan penting proyek ini dicatat di file ini.
 Format mengikuti Keep a Changelog, dan proyek masih berstatus prototype.
 
-## [Unreleased] — 2026-12-14
+## [Fase 1] — 2026-12-14
+
+### Ditambahkan
+
+- `src/core/canonical-json.ts` — serialisasi JSON deterministik
+  (key objek diurutkan rekursif, urutan array dipertahankan).
+- `src/db/connection.ts` — pembukaan `DatabaseSync` + PRAGMA
+  (`foreign_keys`, `journal_mode = WAL`), diekstrak dari `schema.ts`.
+- `src/api/routes/` — handler REST per sumber daya: repositories,
+  branches, memories, locks, audit; 18 endpoint tetap sama.
+
+### Dipindahkan
+
+- `src/engine/phase1-foundation.ts` → `src/core/memory-engine.ts`
+- `src/engine/phase2-vcs.ts` → `src/core/vcs-engine.ts`
+- `src/engine/phase3-diff-merge.ts` → `src/core/diff-merge-engine.ts`
+- `src/engine/utils.ts` → `src/core/utils.ts`
+- `src/server.ts` → `src/api/server.ts`
+- `src/mcp-server.ts` → `src/mcp/mcp-server.ts`
+- `src/seed.ts` → `src/scripts/seed.ts`
+- `src/types.ts` → `src/types/index.ts`
+- `FITUR-YANG-SUDAH-BISA.txt` → `docs/CAPABILITIES.md`
+- Isi `ARCHITECTURE.md` root diselaraskan ke `docs/ARCHITECTURE.md`,
+  lalu file root dihapus.
+
+### Diubah
+
+- Seluruh relative import di `src/` dan `tests/` menunjuk path baru.
+- Script `package.json`: `dev:server`, `dev:mcp`, `seed`.
+- `serializeContent` memakai Canonical JSON; perbandingan
+  `contentEquals` ikut deterministik tanpa menulis ulang data lama.
+- `.gitignore` menambahkan `*.tsbuildinfo`; `web/tsconfig.tsbuildinfo`
+  dikeluarkan dari git.
+- Link dokumen (`AGENTS.md`, `docs/ARCHITECTURE.md`,
+  `docs/EXECUTION_PLAN_PHASE_1_TO_10.md`, `docs/CAPABILITIES.md`)
+  diperbarui ke lokasi baru.
+
+### Catatan
+
+- Skema 7 tabel, bentuk respons REST, daftar 11 tool MCP, isi seed, dan
+  perilaku UI tidak berubah. Gate Fase 1: `tsc --noEmit` lolos,
+  5 test pass, web build lolos.
+
+## [Blueprint Fase 1–10] — 2026-12-14
 
 ### Ditambahkan
 

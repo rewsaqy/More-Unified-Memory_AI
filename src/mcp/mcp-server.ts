@@ -1,13 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { initializeDatabase } from './db/schema.ts';
+import { initializeDatabase } from '../db/schema.ts';
 import {
   listBranches,
   listEffectiveMemories,
   listMainBrains,
   resolveMemory,
-} from './engine/phase1-foundation.ts';
+} from '../core/memory-engine.ts';
 import {
   acquireMemoryLock,
   commitCheckpoint,
@@ -15,9 +15,9 @@ import {
   releaseMemoryLock,
   rollbackBranch,
   stageMemoryChange,
-} from './engine/phase2-vcs.ts';
-import { computeBranchDiff } from './engine/phase3-diff-merge.ts';
-import { seedDemoRepository } from './seed.ts';
+} from '../core/vcs-engine.ts';
+import { computeBranchDiff } from '../core/diff-merge-engine.ts';
+import { seedDemoRepository } from '../scripts/seed.ts';
 
 const dbPath = process.env.BRAIN_DB_PATH ?? 'brain.db';
 const db = initializeDatabase(dbPath);

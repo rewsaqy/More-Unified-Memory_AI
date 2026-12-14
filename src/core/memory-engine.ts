@@ -6,7 +6,7 @@ import type {
   EffectiveMemory,
   MainBrain,
   MemoryCheckpoint,
-} from '../types.ts';
+} from '../types/index.ts';
 import {
   appendAuditLog,
   deserializeContent,

@@ -2,8 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { initializeDatabase } from '../src/db/schema.ts';
-import { createApp } from '../src/server.ts';
-import { seedDemoRepository } from '../src/seed.ts';
+import { createApp } from '../src/api/server.ts';
+import { seedDemoRepository } from '../src/scripts/seed.ts';
 
 async function startTestServer() {
   const db = initializeDatabase(':memory:');

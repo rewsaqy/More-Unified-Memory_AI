@@ -10,8 +10,7 @@ Acuan wajib sebelum fase apa pun:
 
 1. `../AGENTS.md` — cara kerja eksekutor + 6 invariansi keamanan mutlak.
 2. `ARCHITECTURE.md` — cetak biru arsitektur, skema, dan struktur target.
-3. `CAPABILITIES.md` — kemampuan repo saat ini (di root masih bernama
-   `FITUR-YANG-SUDAH-BISA.txt` sampai Fase 1 selesai).
+3. `CAPABILITIES.md` — kemampuan repo saat ini.
 
 ---
 

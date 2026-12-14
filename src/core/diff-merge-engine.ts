@@ -7,7 +7,7 @@ import type {
   MergeResult,
   SelectiveMergeItemInput,
   SemanticDiffItem,
-} from '../types.ts';
+} from '../types/index.ts';
 import {
   getBranch,
   getCheckpoint,
@@ -15,8 +15,8 @@ import {
   getMainBranch,
   listBranches,
   resolveMemoriesAtCheckpoint,
-} from './phase1-foundation.ts';
-import { syncBranchWithMain } from './phase2-vcs.ts';
+} from './memory-engine.ts';
+import { syncBranchWithMain } from './vcs-engine.ts';
 import {
   appendAuditLog,
   incrementSemverMinor,

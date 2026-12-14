@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "dev:server": "node --experimental-strip-types src/server.ts",
-    "dev:mcp": "node --experimental-strip-types src/mcp-server.ts",
-    "seed": "node --experimental-strip-types src/seed.ts"
+    "dev:server": "node --experimental-strip-types src/api/server.ts",
+    "dev:mcp": "node --experimental-strip-types src/mcp/mcp-server.ts",
+    "seed": "node --experimental-strip-types src/scripts/seed.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",

@@ -1,10 +1,21 @@
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
+import { openDatabase } from './connection.ts';
 
+/**
+ * Opens the database (via `connection.ts`) and applies the SQLite schema
+ * used by the Brain Branch Explorer engine.
+ */
 export function initializeDatabase(dbPath: string = ':memory:'): DatabaseSync {
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA journal_mode = WAL;');
+  const db = openDatabase(dbPath);
+  applySchema(db);
+  return db;
+}
 
+/**
+ * Applies the base schema. Kept separate from connection concerns so the
+ * upcoming migration layer can build on it without changing callers.
+ */
+export function applySchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS repositories (
       id TEXT PRIMARY KEY,
@@ -109,6 +120,4 @@ export function initializeDatabase(dbPath: string = ':memory:'): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_checkpoints_branch ON checkpoints(branch_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_repo ON audit_logs(repository_id, created_at);
   `);
-
-  return db;
 }

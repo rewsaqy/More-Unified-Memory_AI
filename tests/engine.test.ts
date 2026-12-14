@@ -7,7 +7,7 @@ import {
   getCheckpointHistory,
   listEffectiveMemories,
   resolveMemory,
-} from '../src/engine/phase1-foundation.ts';
+} from '../src/core/memory-engine.ts';
 import {
   acquireMemoryLock,
   commitCheckpoint,
@@ -17,11 +17,11 @@ import {
   setSyncMode,
   stageMemoryChange,
   syncBranchWithMain,
-} from '../src/engine/phase2-vcs.ts';
+} from '../src/core/vcs-engine.ts';
 import {
   computeBranchDiff,
   selectiveMergeToMain,
-} from '../src/engine/phase3-diff-merge.ts';
+} from '../src/core/diff-merge-engine.ts';
 
 describe('Brain Branch Explorer — Phases 1, 2 & 3', () => {
   it('Phase 1: Reference-Based Inheritance (no duplication) and Base + Delta resolution', () => {

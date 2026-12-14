@@ -7,7 +7,7 @@ import type {
   MemoryEditLock,
   SyncMode,
   WorkingOperation,
-} from '../types.ts';
+} from '../types/index.ts';
 import {
   getBranch,
   getCheckpoint,
@@ -15,7 +15,7 @@ import {
   getMainBranch,
   resolveMemoriesAtCheckpoint,
   resolveMemory,
-} from './phase1-foundation.ts';
+} from './memory-engine.ts';
 import {
   appendAuditLog,
   deserializeContent,

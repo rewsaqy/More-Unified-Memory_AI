@@ -1,14 +1,14 @@
 import { pathToFileURL } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
-import { initializeDatabase } from './db/schema.ts';
-import { createMainBrain, listMainBrains } from './engine/phase1-foundation.ts';
+import { initializeDatabase } from '../db/schema.ts';
+import { createMainBrain, listMainBrains } from '../core/memory-engine.ts';
 import {
   acquireMemoryLock,
   commitCheckpoint,
   createAIVariant,
   stageMemoryChange,
-} from './engine/phase2-vcs.ts';
-import { selectiveMergeToMain } from './engine/phase3-diff-merge.ts';
+} from '../core/vcs-engine.ts';
+import { selectiveMergeToMain } from '../core/diff-merge-engine.ts';
 
 export function seedDemoRepository(db: DatabaseSync): string {
   const existing = listMainBrains(db);
