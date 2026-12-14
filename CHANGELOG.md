@@ -3,6 +3,31 @@
 All notable changes to this project are recorded in this file.
 The format follows Keep a Changelog, and the project is still a prototype.
 
+## [OpenCode Auto Memory] — Unreleased
+
+### Added
+
+- `integrations/opencode/mum-auto-memory.ts` — optional OpenCode V2 plugin
+  that captures every completed top-level turn as one memory unit and one
+  Memory Checkpoint on the **OpenCode Memory** AI Variant:
+  - visible user prompt, visible assistant response, session metadata, and
+    tool names/statuses (not reasoning, tool inputs/outputs, or files);
+  - per-session cursor in OpenCode plugin storage, so only new turns are saved;
+  - subagent sessions are skipped;
+  - MUM REST calls retry network errors and HTTP 5xx three times;
+  - payloads are kept below 56 KiB before MUM's own 64 KiB guard runs;
+  - Main Brain is never written directly; the branch uses `Manual Sync`.
+- `integrations/opencode/README.md` — installation, configuration, payload
+  rules, verification, and uninstall.
+- README section **OpenCode Auto Memory** and `integrations` in the npm
+  `files` allowlist.
+
+### Verified
+
+- End to end against OpenCode `v2.5.1` and MUM `1.0.0`: three completed turns
+  created three checkpoints on `OpenCode Memory`, one turn included a `shell`
+  tool call, the Main Brain stayed unchanged, and no staged drafts remained.
+
 ## [Phase 10] — Unreleased (working tree, not yet committed)
 
 ### Added

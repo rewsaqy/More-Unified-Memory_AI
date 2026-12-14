@@ -34,6 +34,7 @@ AI's "brain" visually.
 - [Configuration](#configuration)
 - [REST API](#rest-api)
 - [MCP Server](#mcp-server)
+- [OpenCode Auto Memory](#opencode-auto-memory)
 - [Memory Search](#memory-search)
 - [Memory Edit Lock TTL](#memory-edit-lock-ttl)
 - [Database Migrations](#database-migrations)
@@ -343,6 +344,29 @@ and `sync_branch` refuse to act on the Main Brain, `stage_memory` and
 `commit_checkpoint` are rejected on the Main Brain by the engine, and every
 tool output is framed as untrusted data.
 
+## OpenCode Auto Memory
+
+The optional OpenCode plugin in
+[`integrations/opencode`](integrations/opencode) records every completed
+top-level OpenCode turn as one memory unit and one Memory Checkpoint on a
+dedicated **OpenCode Memory** AI Variant. It captures the visible user prompt,
+the assistant's visible response, and tool names/statuses — not reasoning,
+tool inputs/outputs, or file contents.
+
+The plugin never writes to the Main Brain. The branch uses `Manual Sync`, so
+knowledge reaches the Main Brain only through a human-driven Selective Merge.
+
+```bash
+mkdir -p ~/.config/opencode/plugins
+cp integrations/opencode/mum-auto-memory.ts ~/.config/opencode/plugins/
+```
+
+Restart OpenCode, or touch the file to reload it, then send a prompt. The
+plugin creates the branch automatically on the first successful turn. See
+[`integrations/opencode/README.md`](integrations/opencode/README.md) for
+configuration (`MUM_REPOSITORY`, `MUM_BRANCH`, `MUM_API_URL`, …), payload
+rules, and verification steps.
+
 ## Memory Search
 
 Memory search (Phase 6) uses a SQLite **FTS5** index, `memory_search_index`
@@ -439,6 +463,7 @@ GitHub is still to come.
 │   ├── scripts/seed.ts        Project Nebula demo data
 │   └── types/index.ts         core data types
 ├── web/                       React + Vite UI (App.tsx, BranchGraph, DiffViewerModal)
+├── integrations/opencode/     optional OpenCode auto-memory plugin + setup guide
 ├── tests/                     api, audit, cli, engine, locks, mcp, merge, migrations, search, security
 ├── docs/                      ARCHITECTURE, EXECUTION_PLAN_PHASE_1_TO_10, CAPABILITIES, OPERATIONS
 ├── Dockerfile, docker-compose.yml, .dockerignore, .env.example
