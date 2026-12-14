@@ -123,6 +123,43 @@ export function applySchema(db: DatabaseSync): void {
   `);
 
   applyLockTtlColumn(db);
+  applySearchIndex(db);
+}
+
+/**
+ * Fase 6: SQLite FTS5 index over COMMITTED memory units only (working context
+ * drafts are never indexed). Kept in sync by an AFTER INSERT trigger on
+ * memory_units (rows there are append-only), and rebuildable from scratch with
+ * `rebuildSearchIndex`. A database that predates the index is backfilled once.
+ */
+function applySearchIndex(db: DatabaseSync): void {
+  const exists = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_search_index'`)
+    .get();
+  db.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS memory_search_index USING fts5(
+      version_id UNINDEXED,
+      repository_id UNINDEXED,
+      topic_key,
+      content,
+      tokenize = 'unicode61 remove_diacritics 0'
+    );
+
+    CREATE TRIGGER IF NOT EXISTS memory_units_search_ai AFTER INSERT ON memory_units BEGIN
+      INSERT INTO memory_search_index (version_id, repository_id, topic_key, content)
+      VALUES (new.version_id, new.repository_id, new.topic_key, new.content);
+    END;
+  `);
+  if (!exists) rebuildSearchIndex(db);
+}
+
+/** Rebuilds the FTS5 index entirely from committed memory_units. */
+export function rebuildSearchIndex(db: DatabaseSync): void {
+  db.exec(`
+    DELETE FROM memory_search_index;
+    INSERT INTO memory_search_index (version_id, repository_id, topic_key, content)
+      SELECT version_id, repository_id, topic_key, content FROM memory_units;
+  `);
 }
 
 /** Default Memory Edit Lock TTL used when backfilling locks created before Fase 4. */
