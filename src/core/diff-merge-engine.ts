@@ -14,8 +14,10 @@ import {
   getMainBrain,
   getMainBranch,
   listBranches,
+  resolveMainSnapshot,
   resolveMemoriesAtCheckpoint,
 } from './memory-engine.ts';
+import { guardFreeText, guardMemoryContent } from './security/content-guard.ts';
 import { syncBranchWithMain } from './vcs-engine.ts';
 import {
   appendAuditLog,
@@ -46,8 +48,8 @@ export function computeBranchDiff(db: DatabaseSync, targetBranchId: string): Bra
   const repo = getMainBrain(db, targetBranch.repository_id)!;
   const mainBranch = getMainBranch(db, repo.id)!;
 
-  const baseMap = resolveMemoriesAtCheckpoint(db, targetBranch.base_checkpoint_id);
-  const mainMap = resolveMemoriesAtCheckpoint(db, mainBranch.head_checkpoint_id);
+  const baseMap = resolveMainSnapshot(db, repo.id, targetBranch.base_checkpoint_id);
+  const mainMap = resolveMainSnapshot(db, repo.id, mainBranch.head_checkpoint_id);
   const branchDeltaMap = resolveMemoriesAtCheckpoint(
     db,
     targetBranch.head_checkpoint_id,
@@ -235,6 +237,18 @@ export function selectiveMergeToMain(
     });
   }
 
+  // Invariansi 4: everything entering Main Brain via merge (including manual edits)
+  // passes the Secret Redaction + size guard before the new checkpoint is built.
+  const warnings: string[] = [];
+  for (const item of toApply) {
+    if (item.status === 'Archived') continue;
+    const guarded = guardMemoryContent(item.content, item.topicKey);
+    item.content = guarded.value;
+    warnings.push(...guarded.warnings);
+  }
+  const commitRationale = guardFreeText(input.commitRationale, 'merge rationale');
+  warnings.push(...commitRationale.warnings);
+
   const previousVersion = repo.current_version;
   const newVersion = incrementSemverMinor(previousVersion);
   const newCheckpointId = newId('cp');
@@ -258,7 +272,7 @@ export function selectiveMergeToMain(
       mainBranch.head_checkpoint_id,
       newVersion,
       input.actorIdentity,
-      input.commitRationale,
+      commitRationale.value,
       targetBranch.name,
       JSON.stringify(diffPayload),
       createdAt
@@ -301,7 +315,7 @@ export function selectiveMergeToMain(
       actionType: 'SELECTIVE_MERGE',
       actorIdentity: input.actorIdentity,
       sourceOrigin: targetBranch.name,
-      rationale: input.commitRationale,
+      rationale: commitRationale.value,
       diffPayload: {
         from_branch: targetBranch.name,
         previous_version: previousVersion,
@@ -336,5 +350,6 @@ export function selectiveMergeToMain(
     merged_topics: toApply.map((t) => t.topicKey),
     kept_main_topics: keptMainTopics,
     isolated_topics: isolatedTopics,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }

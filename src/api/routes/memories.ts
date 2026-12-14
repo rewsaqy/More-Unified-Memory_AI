@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { listEffectiveMemories } from '../../core/memory-engine.ts';
+import { dataTrustMarker } from '../../core/security/sanitizer.ts';
 
 /** Routes for reading effective memories of a branch (Base + Delta + Working Context). */
 export function registerMemoryRoutes(app: Express, db: DatabaseSync): void {
@@ -12,7 +13,7 @@ export function registerMemoryRoutes(app: Express, db: DatabaseSync): void {
         includeUncommitted,
         includeArchived,
       });
-      res.json({ memories });
+      res.json({ memories, data_trust: dataTrustMarker() });
     } catch (err) {
       res.status(404).json({ error: (err as Error).message });
     }

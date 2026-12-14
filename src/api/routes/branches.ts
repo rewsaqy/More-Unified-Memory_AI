@@ -15,6 +15,7 @@ import {
   computeBranchDiff,
   selectiveMergeToMain,
 } from '../../core/diff-merge-engine.ts';
+import { dataTrustMarker } from '../../core/security/sanitizer.ts';
 
 /** Routes for AI Variants (branches) and their VCS operations. */
 export function registerBranchRoutes(app: Express, db: DatabaseSync): void {
@@ -130,7 +131,7 @@ export function registerBranchRoutes(app: Express, db: DatabaseSync): void {
   app.get('/api/branches/:branchId/diff', (req, res) => {
     try {
       const diff = computeBranchDiff(db, req.params.branchId);
-      res.json({ diff });
+      res.json({ diff, data_trust: dataTrustMarker() });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

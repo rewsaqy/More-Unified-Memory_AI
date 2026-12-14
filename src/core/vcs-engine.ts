@@ -13,9 +13,11 @@ import {
   getCheckpoint,
   getMainBrain,
   getMainBranch,
+  resolveMainSnapshot,
   resolveMemoriesAtCheckpoint,
   resolveMemory,
 } from './memory-engine.ts';
+import { guardFreeText, guardMemoryContent } from './security/content-guard.ts';
 import {
   appendAuditLog,
   deserializeContent,
@@ -50,6 +52,15 @@ export function createAIVariant(db: DatabaseSync, input: CreateAIVariantInput): 
   if (!baseCp || baseCp.repository_id !== repo.id) {
     throw new Error(`Invalid base checkpoint: ${baseCheckpointId}`);
   }
+  // Invariansi 2: a new AI Variant may only inherit from a Main Brain checkpoint,
+  // never from another AI Variant's private delta.
+  const mainBranch = getMainBranch(db, repo.id);
+  if (!mainBranch || baseCp.branch_id !== mainBranch.id) {
+    throw new Error(
+      `Invalid pinned checkpoint ${baseCheckpointId}: AI Variants can only reference Main Brain checkpoints.`
+    );
+  }
+  const roleDescription = guardFreeText(input.roleDescription ?? '', 'role description').value;
 
   const branchId = newId('br');
   const createdAt = nowIso();
@@ -63,7 +74,7 @@ export function createAIVariant(db: DatabaseSync, input: CreateAIVariantInput): 
       branchId,
       repo.id,
       input.name,
-      input.roleDescription ?? '',
+      roleDescription,
       baseCheckpointId,
       baseCheckpointId,
       syncMode,
@@ -250,11 +261,11 @@ export interface StageChangeInput {
 export function stageMemoryChange(
   db: DatabaseSync,
   input: StageChangeInput
-): AIWorkingContextChange {
+): AIWorkingContextChange & { warnings?: string[] } {
   const branch = getBranch(db, input.branchId);
   if (!branch) throw new Error(`Branch not found: ${input.branchId}`);
 
-  // INVARIANT 1: Protected Main Brain
+  // INVARIANT 1: Protected Main Brain — always the first validation on the resolved branch.
   if (branch.is_main) {
     throw new Error(
       'Protected Main Brain: direct mutations are forbidden. Stage and commit on an AI Variant branch, then use Selective Merge.'
@@ -268,6 +279,17 @@ export function stageMemoryChange(
     throw new Error(`proposedContent is required for ${input.operation} operation`);
   }
 
+  // INVARIANT 4: Secret Redaction (+ size guard) at the engine boundary, before insert.
+  const warnings: string[] = [];
+  let proposedContent = input.proposedContent;
+  if (input.operation !== 'Delete' && proposedContent !== undefined) {
+    const guarded = guardMemoryContent(proposedContent, input.topicKey);
+    proposedContent = guarded.value;
+    warnings.push(...guarded.warnings);
+  }
+  const rationale = guardFreeText(input.rationale, 'rationale');
+  warnings.push(...rationale.warnings);
+
   const existingEffective = resolveMemory(db, branch.id, input.topicKey, {
     includeUncommitted: false,
     includeArchived: true,
@@ -280,7 +302,7 @@ export function stageMemoryChange(
       ? existingEffective
         ? serializeContent(existingEffective.content)
         : null
-      : serializeContent(input.proposedContent!);
+      : serializeContent(proposedContent!);
 
   db.prepare(
     `INSERT INTO working_context_changes (id, branch_id, memory_id, topic_key, proposed_content, operation, actor_identity, rationale, created_at)
@@ -300,7 +322,7 @@ export function stageMemoryChange(
     serialized,
     input.operation,
     input.actorIdentity,
-    input.rationale,
+    rationale.value,
     createdAt
   );
 
@@ -309,6 +331,7 @@ export function stageMemoryChange(
     .get(branch.id, input.topicKey) as Record<string, unknown>;
 
   return {
+    ...(warnings.length > 0 ? { warnings } : {}),
     id: String(row.id),
     branch_id: String(row.branch_id),
     memory_id: row.memory_id ? String(row.memory_id) : null,
@@ -362,7 +385,7 @@ export function commitCheckpoint(
     sourceOrigin?: string;
     topicKeys?: string[];
   }
-): { checkpoint: MemoryCheckpoint; committedUnits: AtomicMemoryUnit[] } {
+): { checkpoint: MemoryCheckpoint; committedUnits: AtomicMemoryUnit[]; warnings?: string[] } {
   const branch = getBranch(db, input.branchId);
   if (!branch) throw new Error(`Branch not found: ${input.branchId}`);
   if (branch.is_main) {
@@ -388,6 +411,9 @@ export function commitCheckpoint(
   const checkpointId = newId('cp');
   const createdAt = nowIso();
   const sourceOrigin = input.sourceOrigin ?? branch.name;
+  const warnings: string[] = [];
+  const commitRationale = guardFreeText(input.commitRationale, 'commit rationale');
+  warnings.push(...commitRationale.warnings);
 
   const diffSummary = staged.map((s) => ({
     operation: s.operation,
@@ -407,7 +433,7 @@ export function commitCheckpoint(
       branch.head_checkpoint_id,
       versionLabel,
       input.actorIdentity,
-      input.commitRationale,
+      commitRationale.value,
       sourceOrigin,
       JSON.stringify(diffSummary),
       createdAt
@@ -434,12 +460,19 @@ export function commitCheckpoint(
           : item.operation === 'Add' && !prior
             ? 'Active'
             : 'Modified';
+      // Defense in depth: re-guard staged drafts (rows may predate the redactor).
+      let stagedContent = item.proposed_content ?? '';
+      if (item.operation !== 'Delete') {
+        const guarded = guardMemoryContent(stagedContent, item.topic_key);
+        stagedContent = guarded.value;
+        warnings.push(...guarded.warnings);
+      }
       const contentToStore =
         item.operation === 'Delete'
           ? prior
             ? serializeContent(prior.content)
             : serializeContent('')
-          : serializeContent(item.proposed_content ?? '');
+          : serializeContent(stagedContent);
 
       insertUnit.run(
         versionId,
@@ -491,7 +524,7 @@ export function commitCheckpoint(
       actionType: 'MEMORY_CHECKPOINT',
       actorIdentity: input.actorIdentity,
       sourceOrigin,
-      rationale: input.commitRationale,
+      rationale: commitRationale.value,
       diffPayload: { changes: diffSummary },
     });
 
@@ -499,6 +532,7 @@ export function commitCheckpoint(
     return {
       checkpoint: getCheckpoint(db, checkpointId)!,
       committedUnits,
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   } catch (err) {
     db.exec('ROLLBACK');
@@ -577,8 +611,8 @@ export function syncBranchWithMain(
     };
   }
 
-  const baseMap = resolveMemoriesAtCheckpoint(db, branch.base_checkpoint_id);
-  const mainHeadMap = resolveMemoriesAtCheckpoint(db, repo.head_checkpoint_id);
+  const baseMap = resolveMainSnapshot(db, branch.repository_id, branch.base_checkpoint_id);
+  const mainHeadMap = resolveMainSnapshot(db, branch.repository_id, repo.head_checkpoint_id);
   const branchDeltaMap = resolveMemoriesAtCheckpoint(db, branch.head_checkpoint_id, branch.id);
   const workingTopics = new Set(listWorkingContext(db, branch.id).map((w) => w.topic_key));
 

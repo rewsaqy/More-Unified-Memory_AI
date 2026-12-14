@@ -155,4 +155,6 @@ export interface MergeResult {
   merged_topics: string[];
   kept_main_topics: string[];
   isolated_topics: string[];
+  /** Present only when Secret Redaction rewrote merged content (values never included). */
+  warnings?: string[];
 }

@@ -18,6 +18,7 @@ import {
 } from '../core/vcs-engine.ts';
 import { computeBranchDiff } from '../core/diff-merge-engine.ts';
 import { seedDemoRepository } from '../scripts/seed.ts';
+import { frameUntrustedMemoryData } from '../core/security/sanitizer.ts';
 
 const dbPath = process.env.BRAIN_DB_PATH ?? 'brain.db';
 const db = initializeDatabase(dbPath);
@@ -72,7 +73,7 @@ server.tool(
   },
   async ({ branchId, topicKey, includeUncommitted }) => {
     const memory = resolveMemory(db, branchId, topicKey, { includeUncommitted });
-    return { content: [{ type: 'text', text: JSON.stringify(memory, null, 2) }] };
+    return { content: [{ type: 'text', text: frameUntrustedMemoryData(memory, 'read_memory') }] };
   }
 );
 
@@ -85,7 +86,7 @@ server.tool(
   },
   async ({ branchId, includeUncommitted }) => {
     const memories = listEffectiveMemories(db, branchId, { includeUncommitted });
-    return { content: [{ type: 'text', text: JSON.stringify(memories, null, 2) }] };
+    return { content: [{ type: 'text', text: frameUntrustedMemoryData(memories, 'list_memories') }] };
   }
 );
 
@@ -157,7 +158,7 @@ server.tool(
   { targetBranchId: z.string() },
   async ({ targetBranchId }) => {
     const diff = computeBranchDiff(db, targetBranchId);
-    return { content: [{ type: 'text', text: JSON.stringify(diff, null, 2) }] };
+    return { content: [{ type: 'text', text: frameUntrustedMemoryData(diff, 'diff_branch') }] };
   }
 );
 

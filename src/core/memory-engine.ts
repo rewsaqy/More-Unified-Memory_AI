@@ -20,6 +20,7 @@ import {
   nowIso,
   serializeContent,
 } from './utils.ts';
+import { guardFreeText, guardMemoryContent } from './security/content-guard.ts';
 
 export interface CreateMainBrainInput {
   name: string;
@@ -43,7 +44,18 @@ export function createMainBrain(
   mainBranch: AIVariant;
   initialCheckpoint: MemoryCheckpoint;
   memories: AtomicMemoryUnit[];
+  warnings?: string[];
 } {
+  // Invariansi 4: seed/initial memories pass the same boundary as every other write.
+  const warnings: string[] = [];
+  const description = guardFreeText(input.description ?? '', 'repository description');
+  warnings.push(...description.warnings);
+  const initialMemories = (input.initialMemories ?? []).map((m) => {
+    const guarded = guardMemoryContent(m.content, m.topic_key);
+    warnings.push(...guarded.warnings);
+    return { topic_key: m.topic_key, content: guarded.value };
+  });
+
   const repoId = newId('repo');
   const mainBranchId = newId('br');
   const initialCpId = newId('cp');
@@ -54,14 +66,14 @@ export function createMainBrain(
     db.prepare(
       `INSERT INTO repositories (id, name, description, current_version, head_checkpoint_id, created_at)
        VALUES (?, ?, ?, 'v1.0', ?, ?)`
-    ).run(repoId, input.name, input.description ?? '', initialCpId, timestamp);
+    ).run(repoId, input.name, description.value, initialCpId, timestamp);
 
     db.prepare(
       `INSERT INTO branches (id, repository_id, name, role_description, is_main, base_checkpoint_id, head_checkpoint_id, sync_mode, status, created_at)
        VALUES (?, ?, 'Main Brain', 'Protected Single Source of Truth', 1, ?, ?, 'Manual Sync', 'Active', ?)`
     ).run(mainBranchId, repoId, initialCpId, initialCpId, timestamp);
 
-    const diffPayload = (input.initialMemories ?? []).map((m) => ({
+    const diffPayload = initialMemories.map((m) => ({
       operation: 'Add',
       topic_key: m.topic_key,
     }));
@@ -84,7 +96,7 @@ export function createMainBrain(
        VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'Active', ?, ?)`
     );
 
-    for (const mem of input.initialMemories ?? []) {
+    for (const mem of initialMemories) {
       const versionId = newId('ver');
       const memoryId = newId('mem');
       insertMem.run(
@@ -138,6 +150,7 @@ export function createMainBrain(
       mainBranch: getBranch(db, mainBranchId)!,
       initialCheckpoint: getCheckpoint(db, initialCpId)!,
       memories: createdMemories,
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   } catch (err) {
     db.exec('ROLLBACK');
@@ -246,6 +259,21 @@ export function resolveMemoriesAtCheckpoint(
 }
 
 /**
+ * Resolves a Main Brain snapshot. The lineage walk is restricted to the Main
+ * Brain branch, so a Base Layer can never pull in another AI Variant's delta
+ * (Invariansi 2 — Strict Branch Isolation).
+ */
+export function resolveMainSnapshot(
+  db: DatabaseSync,
+  repositoryId: string,
+  checkpointId: string
+): Map<string, AtomicMemoryUnit> {
+  const mainBranch = getMainBranch(db, repositoryId);
+  if (!mainBranch) return new Map();
+  return resolveMemoriesAtCheckpoint(db, checkpointId, mainBranch.id);
+}
+
+/**
  * Phase 1: Reference-Based Inheritance Read Resolution (Base + Delta + optional AI Working Context).
  * 1. Check uncommitted AI Working Context (if includeUncommitted = true)
  * 2. Check Branch Delta Layer (committed checkpoints on this branch up to head_checkpoint_id)
@@ -319,7 +347,7 @@ export function resolveMemory(
 
   // 3. Fallback to Base Layer (or Main Brain's own head if branch.is_main)
   const targetBaseCp = branch.is_main ? branch.head_checkpoint_id : branch.base_checkpoint_id;
-  const baseMap = resolveMemoriesAtCheckpoint(db, targetBaseCp);
+  const baseMap = resolveMainSnapshot(db, branch.repository_id, targetBaseCp);
   const baseUnit = baseMap.get(topicKey);
   if (!baseUnit) return null;
   if (baseUnit.status === 'Archived' && !includeArchived) {
@@ -348,7 +376,7 @@ export function listEffectiveMemories(
 
   // Base Layer
   const baseCp = branch.is_main ? branch.head_checkpoint_id : branch.base_checkpoint_id;
-  const baseMap = resolveMemoriesAtCheckpoint(db, baseCp);
+  const baseMap = resolveMainSnapshot(db, branch.repository_id, baseCp);
   for (const [key, unit] of baseMap.entries()) {
     composed.set(key, { ...unit, source_layer: 'base' });
   }

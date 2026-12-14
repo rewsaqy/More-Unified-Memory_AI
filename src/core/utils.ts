@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { canonicalJsonStringify } from './canonical-json.ts';
+import { redactSecrets } from './security/secret-redactor.ts';
 import type {
   AIVariant,
   AtomicMemoryUnit,
@@ -139,7 +140,10 @@ export function appendAuditLog(
 ): AuditLogEntry {
   const id = newId('aud');
   const createdAt = nowIso();
-  const payload = JSON.stringify(entry.diffPayload ?? {});
+  // Invariansi 4: the audit trail must never persist a secret, whatever the caller passes.
+  const rationale = redactSecrets(entry.rationale, { strict: false }).value;
+  const diffPayload = redactSecrets(entry.diffPayload ?? {}, { strict: false }).value;
+  const payload = JSON.stringify(diffPayload);
   db.prepare(
     `INSERT INTO audit_logs (id, repository_id, branch_id, checkpoint_id, action_type, actor_identity, source_origin, rationale, diff_payload, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -151,7 +155,7 @@ export function appendAuditLog(
     entry.actionType,
     entry.actorIdentity,
     entry.sourceOrigin,
-    entry.rationale,
+    rationale,
     payload,
     createdAt
   );
@@ -164,8 +168,8 @@ export function appendAuditLog(
     action_type: entry.actionType,
     actor_identity: entry.actorIdentity,
     source_origin: entry.sourceOrigin,
-    rationale: entry.rationale,
-    diff_payload: entry.diffPayload ?? {},
+    rationale,
+    diff_payload: diffPayload,
     created_at: createdAt,
   };
 }
