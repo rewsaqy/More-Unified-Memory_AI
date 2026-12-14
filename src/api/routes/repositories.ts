@@ -10,6 +10,24 @@ import {
   listMainBrains,
 } from '../../core/memory-engine.ts';
 import { listMemoryLocks, listWorkingContext } from '../../core/vcs-engine.ts';
+import { z } from 'zod';
+import {
+  actorSchema,
+  errorMessage,
+  memoryContentSchema,
+  topicKeySchema,
+  validate,
+} from '../validation.ts';
+
+const createRepositoryBody = z.object({
+  name: z.string().min(1).max(200),
+  description: z.string().max(4000).optional(),
+  actorIdentity: actorSchema.optional(),
+  initialMemories: z
+    .array(z.object({ topic_key: topicKeySchema, content: memoryContentSchema }))
+    .max(1000)
+    .optional(),
+});
 
 /** Routes for Main Brain repositories and their overview. */
 export function registerRepositoryRoutes(app: Express, db: DatabaseSync): void {
@@ -18,17 +36,18 @@ export function registerRepositoryRoutes(app: Express, db: DatabaseSync): void {
   });
 
   app.post('/api/repositories', (req, res) => {
+    const body = validate(createRepositoryBody, req.body, res);
+    if (!body) return;
     try {
-      const { name, description, actorIdentity, initialMemories } = req.body;
       const created = createMainBrain(db, {
-        name,
-        description,
-        actorIdentity: actorIdentity || 'human@user',
-        initialMemories,
+        name: body.name,
+        description: body.description,
+        actorIdentity: body.actorIdentity || 'human@user',
+        initialMemories: body.initialMemories,
       });
       res.status(201).json(created);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      res.status(400).json({ error: errorMessage(err) });
     }
   });
 

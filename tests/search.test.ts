@@ -109,7 +109,7 @@ describe('Fase 6 — FTS5 memory search', () => {
 
   it('GET /api/branches/:branchId/memories/search returns framed results', async () => {
     const { db, dev } = setup();
-    const server = http.createServer(createApp(db));
+    const server = http.createServer(createApp(db, { apiToken: '' }));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const { port } = server.address() as { port: number };
     try {
