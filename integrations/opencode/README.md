@@ -110,6 +110,18 @@ curl -H "Authorization: Bearer $TOKEN" \
 Use the returned repository id with
 `GET /api/repositories/:repoId/overview`.
 
+## Troubleshooting
+
+- **No branch appears.** Make sure MUM is running on the URL in `MUM_API_URL`
+  and that `~/.mum/config.json` (or `MUM_API_TOKEN`) holds the current token.
+  Then restart OpenCode or touch the plugin file.
+- **Memory lands in the wrong repository.** Set `MUM_REPOSITORY` to the
+  repository id or exact name.
+- **You reset `~/.mum` or recreated the database.** Restart OpenCode so the
+  plugin drops its cached repository/branch ids.
+- **Check that OpenCode loaded the plugin.** Run `opencode plugin list` and
+  look for `mum-auto-memory`.
+
 ## Uninstall
 
 Remove the plugin file and reload OpenCode:
