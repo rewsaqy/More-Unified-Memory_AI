@@ -1,80 +1,145 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Database,
+  BrainCircuit,
+  CheckCircle2,
   GitBranch,
-  GitMerge,
-  History,
-  Lock,
+  Info,
+  KeyRound,
   Plus,
-  RefreshCw,
-  Shield,
-  Trash2,
-  Unlock,
+  ShieldAlert,
+  X,
 } from 'lucide-react';
-import { api } from './api';
-import { BranchGraph } from './components/BranchGraph';
+import { ApiError, api, getApiToken, setApiToken } from './api';
 import { DiffViewerModal } from './components/DiffViewerModal';
+import { CreateBranchModal, CreateMainBrainModal } from './components/Modals';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { AuditTrailView } from './views/AuditTrailView';
+import { CheckpointsView } from './views/CheckpointsView';
+import { ExplorerView } from './views/ExplorerView';
+import { McpConnectionsView } from './views/McpConnectionsView';
+import { MemoriesView } from './views/MemoriesView';
+import { SettingsView } from './views/SettingsView';
 import type {
   AIWorkingContextChange,
   BranchDiffReport,
-  ConflictResolutionOption,
   EffectiveMemory,
+  MainBrain,
+  NavSection,
   RepoOverview,
+  SelectiveMergeSelection,
   SyncMode,
+  WorkingOperation,
 } from './types';
+import {
+  estimateBytes,
+  getSavedActorIdentity,
+  setSavedActorIdentity,
+} from './utils/format';
 
-function formatContent(content: unknown): string {
-  if (typeof content === 'string') return content;
-  return JSON.stringify(content, null, 2);
+interface ToastItem {
+  id: number;
+  tone: 'success' | 'warning' | 'danger' | 'info';
+  message: string;
 }
 
 export const App: React.FC = () => {
+  const [repositories, setRepositories] = useState<MainBrain[]>([]);
   const [overview, setOverview] = useState<RepoOverview | null>(null);
   const [reposLoaded, setReposLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [serverHealthy, setServerHealthy] = useState<boolean | null>(null);
+
+  const [activeNav, setActiveNav] = useState<NavSection>('explorer');
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [memories, setMemories] = useState<EffectiveMemory[]>([]);
   const [workingChanges, setWorkingChanges] = useState<AIWorkingContextChange[]>([]);
-  const [activeTab, setActiveTab] = useState<'memories' | 'audit'>('memories');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+
+  const [actorIdentity, setActorIdentity] = useState<string>(() => getSavedActorIdentity());
+  const [hasToken, setHasToken] = useState<boolean>(() => Boolean(getApiToken()));
+  const [authError, setAuthError] = useState(false);
+  const [inlineToken, setInlineToken] = useState('');
+  const [savingToken, setSavingToken] = useState(false);
+
+  // Modals
   const [diffReport, setDiffReport] = useState<BranchDiffReport | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showNewRepoModal, setShowNewRepoModal] = useState(false);
+  const [showNewBranchModal, setShowNewBranchModal] = useState(false);
 
-  // Stage form
-  const [stageTopic, setStageTopic] = useState('');
-  const [stageOp, setStageOp] = useState<'Add' | 'Update' | 'Delete'>('Add');
-  const [stageContent, setStageContent] = useState('');
-  const [stageRationale, setStageRationale] = useState('');
-  const [commitRationale, setCommitRationale] = useState('');
-
-  // New branch modal
-  const [showNewBranch, setShowNewBranch] = useState(false);
-  const [newBranchName, setNewBranchName] = useState('');
-  const [newBranchRole, setNewBranchRole] = useState('');
-  const [newBranchSync, setNewBranchSync] = useState<SyncMode>('Follow Main');
-
-  // First-run empty state
+  // First-run onboarding form
   const [newRepoName, setNewRepoName] = useState('');
   const [newRepoDescription, setNewRepoDescription] = useState('');
   const [creatingRepo, setCreatingRepo] = useState(false);
+  const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
-  const notify = (msg: string) => {
-    setErrorMsg(null);
-    setStatusMsg(msg);
-  };
+  // Toasts
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const nextToastId = useRef(1);
+  const activeRepoIdRef = useRef<string | null>(null);
 
-  const notifyError = (err: unknown) => {
-    setStatusMsg(null);
-    setErrorMsg((err as Error).message);
-  };
+  const pushToast = useCallback((tone: ToastItem['tone'], message: string) => {
+    const id = nextToastId.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, tone, message }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5000);
+  }, []);
 
-  const loadOverview = useCallback(async (repoId?: string) => {
-    const repos = await api.listRepositories();
-    const targetRepoId = repoId ?? repos.repositories[0]?.id;
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (msg: string) => {
+      pushToast('success', msg);
+    },
+    [pushToast]
+  );
+
+  const notifyWarnings = useCallback(
+    (warnings?: string[]) => {
+      if (!warnings || warnings.length === 0) return;
+      for (const w of warnings) {
+        pushToast('warning', w);
+      }
+    },
+    [pushToast]
+  );
+
+  const notifyError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthError(true);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      pushToast('danger', message);
+    },
+    [pushToast]
+  );
+
+  const checkHealth = useCallback(async () => {
+    try {
+      const res = await api.health();
+      setServerHealthy(res.status === 'ok');
+    } catch {
+      setServerHealthy(false);
+    }
+  }, []);
+
+  const loadOverview = useCallback(async (requestedRepoId?: string) => {
+    const { repositories: repoList } = await api.listRepositories();
+    setAuthError(false);
+    setRepositories(repoList);
+
+    const preferredId = requestedRepoId ?? activeRepoIdRef.current ?? undefined;
+    const targetRepoId =
+      (preferredId && repoList.some((r) => r.id === preferredId) ? preferredId : undefined) ??
+      repoList[0]?.id;
+
     if (!targetRepoId) {
-      // Fresh install: no Main Brain yet. Show the first-run screen instead of
-      // silently creating a repository.
+      activeRepoIdRef.current = null;
       setOverview(null);
       setSelectedBranchId('');
       setMemories([]);
@@ -82,18 +147,24 @@ export const App: React.FC = () => {
       setReposLoaded(true);
       return;
     }
+
     const data = await api.getOverview(targetRepoId);
+    activeRepoIdRef.current = data.repository.id;
     setOverview(data);
-    setSelectedBranchId((prev) =>
-      prev && data.branches.some((b) => b.id === prev)
-        ? prev
-        : data.branches[1]?.id ?? data.branches[0]?.id ?? ''
-    );
+    setSelectedBranchId((prev) => {
+      if (prev && data.branches.some((b) => b.id === prev)) return prev;
+      const mainBranch = data.branches.find((b) => b.is_main);
+      return mainBranch?.id ?? data.branches[0]?.id ?? '';
+    });
     setReposLoaded(true);
   }, []);
 
   const loadBranchDetails = useCallback(async (branchId: string) => {
-    if (!branchId) return;
+    if (!branchId) {
+      setMemories([]);
+      setWorkingChanges([]);
+      return;
+    }
     const [memRes, wcRes] = await Promise.all([
       api.getMemories(branchId),
       api.getWorkingContext(branchId),
@@ -103,250 +174,385 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    checkHealth();
     loadOverview().catch((err) => {
-      notifyError(err);
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthError(true);
+      } else {
+        setOnboardingError(err instanceof Error ? err.message : String(err));
+        notifyError(err);
+      }
       setReposLoaded(true);
     });
-  }, [loadOverview]);
+  }, [checkHealth, loadOverview, notifyError]);
 
   useEffect(() => {
-    if (selectedBranchId) {
-      loadBranchDetails(selectedBranchId).catch(notifyError);
+    if (!selectedBranchId) return;
+    loadBranchDetails(selectedBranchId).catch(notifyError);
+  }, [selectedBranchId, loadBranchDetails, notifyError]);
+
+  const refreshAll = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await checkHealth();
+      await loadOverview(activeRepoIdRef.current ?? undefined);
+      if (selectedBranchId) {
+        await loadBranchDetails(selectedBranchId);
+      }
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setRefreshing(false);
     }
-  }, [selectedBranchId, loadBranchDetails]);
+  }, [checkHealth, loadOverview, loadBranchDetails, selectedBranchId, notifyError]);
 
-  const refreshAll = async () => {
-    if (!overview) return;
-    await loadOverview(overview.repository.id);
-    if (selectedBranchId) await loadBranchDetails(selectedBranchId);
-  };
+  const handleSelectRepository = useCallback(
+    async (repoId: string) => {
+      try {
+        setSelectedBranchId('');
+        await loadOverview(repoId);
+      } catch (err) {
+        notifyError(err);
+      }
+    },
+    [loadOverview, notifyError]
+  );
 
-  const handleCreateRepository = async (e: React.FormEvent) => {
+  const handleCreateMainBrain = useCallback(
+    async (input: { name: string; description?: string }) => {
+      const res = await api.createRepository({
+        name: input.name,
+        description: input.description,
+        actorIdentity,
+      });
+      notifyWarnings(res.warnings);
+      await loadOverview(res.repository.id);
+      notify(`Created Main Brain "${res.repository.name}".`);
+    },
+    [actorIdentity, loadOverview, notify, notifyWarnings]
+  );
+
+  const handleFirstRunCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRepoName.trim() || creatingRepo) return;
     setCreatingRepo(true);
+    setOnboardingError(null);
     try {
-      const res = await api.createRepository({
+      await handleCreateMainBrain({
         name: newRepoName.trim(),
         description: newRepoDescription.trim() || undefined,
-        actorIdentity: 'local-user',
       });
       setNewRepoName('');
       setNewRepoDescription('');
-      await loadOverview(res.repository.id);
-      notify(`Created Main Brain '${res.repository.name}'.`);
     } catch (err) {
+      setOnboardingError(err instanceof Error ? err.message : String(err));
       notifyError(err);
     } finally {
       setCreatingRepo(false);
     }
   };
 
-  const selectedBranch =
-    overview?.branches.find((b) => b.id === selectedBranchId) ?? null;
-
-  const handleStage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedBranch || !stageTopic.trim()) return;
-    try {
-      let parsedContent: unknown = stageContent;
-      if (stageOp !== 'Delete') {
-        try {
-          parsedContent = JSON.parse(stageContent);
-        } catch {
-          parsedContent = stageContent;
-        }
-      }
-      await api.stageChange(selectedBranch.id, {
-        topicKey: stageTopic.trim(),
-        operation: stageOp,
-        proposedContent: stageOp === 'Delete' ? undefined : parsedContent,
-        actorIdentity: `${selectedBranch.name.toLowerCase().replace(/\s+/g, '-')}-agent`,
-        rationale: stageRationale.trim() || `${stageOp} ${stageTopic.trim()}`,
+  const handleCreateBranch = useCallback(
+    async (input: {
+      name: string;
+      roleDescription: string;
+      syncMode: SyncMode;
+      pinnedCheckpointId?: string;
+    }) => {
+      if (!overview) return;
+      const { branch } = await api.createBranch(overview.repository.id, {
+        name: input.name,
+        roleDescription: input.roleDescription,
+        syncMode: input.syncMode,
+        pinnedCheckpointId: input.pinnedCheckpointId,
+        actorIdentity,
       });
-      setStageTopic('');
-      setStageContent('');
-      setStageRationale('');
-      await refreshAll();
-      notify(`Staged ${stageOp} for '${stageTopic.trim()}' in AI Working Context.`);
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const handleCommit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedBranch) return;
-    try {
-      await api.commitCheckpoint(selectedBranch.id, {
-        actorIdentity: `${selectedBranch.name.toLowerCase().replace(/\s+/g, '-')}-agent`,
-        commitRationale: commitRationale.trim() || 'Memory Checkpoint',
-      });
-      setCommitRationale('');
-      await refreshAll();
-      notify(`Committed Memory Checkpoint on ${selectedBranch.name}.`);
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const handleOpenDiff = async () => {
-    if (!selectedBranch || selectedBranch.is_main) return;
-    try {
-      const { diff } = await api.getDiff(selectedBranch.id);
-      setDiffReport(diff);
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const handleMerge = async (
-    rationale: string,
-    selections: Array<{
-      topic_key: string;
-      resolution?: ConflictResolutionOption;
-      manual_content?: unknown;
-    }>
-  ) => {
-    if (!selectedBranch) return;
-    const res = await api.selectiveMerge(selectedBranch.id, {
-      actorIdentity: 'ihsan@architect',
-      commitRationale: rationale,
-      selections,
-    });
-    setDiffReport(null);
-    await refreshAll();
-    notify(
-      `Selective Merge complete: Main Brain updated to ${res.new_version} (${res.merged_topics.length} merged).`
-    );
-  };
-
-  const handleRollback = async (branchId: string, checkpointId: string) => {
-    try {
-      await api.rollbackBranch(branchId, {
-        targetCheckpointId: checkpointId,
-        actorIdentity: 'ihsan@architect',
-        rationale: '1-Click Rollback from Brain Branch Explorer',
-      });
-      await refreshAll();
-      notify('Rolled back branch head to selected Memory Checkpoint.');
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const handleToggleLock = async (topicKey: string) => {
-    if (!overview || !selectedBranch || selectedBranch.is_main) return;
-    const existingLock = overview.locks.find((l) => l.topic_key === topicKey);
-    try {
-      if (existingLock) {
-        await api.releaseLock(
-          overview.repository.id,
-          topicKey,
-          selectedBranch.id,
-          'ihsan@architect'
-        );
-        notify(`Released Memory Edit Lock on '${topicKey}'.`);
-      } else {
-        await api.acquireLock(overview.repository.id, {
-          branchId: selectedBranch.id,
-          topicKey,
-          actorIdentity: selectedBranch.name,
-          reason: `Locked by ${selectedBranch.name}`,
-        });
-        notify(`Acquired Memory Edit Lock on '${topicKey}'.`);
-      }
-      await refreshAll();
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const handleSyncModeChange = async (mode: SyncMode) => {
-    if (!selectedBranch || selectedBranch.is_main) return;
-    try {
-      await api.setSyncMode(selectedBranch.id, mode, 'ihsan@architect');
-      await refreshAll();
-      notify(`Sync mode set to ${mode}.`);
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const handleManualSync = async () => {
-    if (!selectedBranch || selectedBranch.is_main) return;
-    try {
-      const res = await api.syncBranch(selectedBranch.id, 'ihsan@architect');
-      await refreshAll();
-      if (res.synced) {
-        notify(res.reason);
-      } else {
-        notifyError(new Error(res.reason));
-      }
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const handleCreateBranch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!overview || !newBranchName.trim()) return;
-    try {
-      await api.createBranch(overview.repository.id, {
-        name: newBranchName.trim(),
-        roleDescription: newBranchRole.trim(),
-        syncMode: newBranchSync,
-        actorIdentity: 'ihsan@architect',
-      });
-      setShowNewBranch(false);
-      setNewBranchName('');
-      setNewBranchRole('');
-      await refreshAll();
-      notify(`Created AI Variant '${newBranchName.trim()}'.`);
-    } catch (err) {
-      notifyError(err);
-    }
-  };
-
-  const filteredMemories = memories.filter((m) =>
-    m.topic_key.toLowerCase().includes(searchQuery.toLowerCase())
+      await loadOverview(overview.repository.id);
+      setSelectedBranchId(branch.id);
+      notify(`Created AI Variant "${branch.name}".`);
+    },
+    [overview, actorIdentity, loadOverview, notify]
   );
 
+  const handleStageQuickMemory = useCallback(
+    async (
+      branchId: string,
+      payload: {
+        topicKey: string;
+        operation: WorkingOperation;
+        proposedContent?: unknown;
+        rationale: string;
+      }
+    ) => {
+      try {
+        const { change } = await api.stageChange(branchId, {
+          topicKey: payload.topicKey,
+          operation: payload.operation,
+          proposedContent: payload.proposedContent,
+          actorIdentity,
+          rationale: payload.rationale,
+        });
+        notifyWarnings(change.warnings);
+        await refreshAll();
+        notify(`Staged ${payload.operation} for "${payload.topicKey}" in Working Context.`);
+      } catch (err) {
+        notifyError(err);
+        throw err;
+      }
+    },
+    [actorIdentity, refreshAll, notify, notifyWarnings, notifyError]
+  );
+
+  const handleSyncBranch = useCallback(
+    async (branchId: string, forceAdvanceOnConflict = false) => {
+      try {
+        const res = await api.syncBranch(branchId, actorIdentity, forceAdvanceOnConflict);
+        await refreshAll();
+        if (res.synced) {
+          notify(res.reason || 'Synchronized branch with Main Brain.');
+        } else {
+          pushToast('warning', res.reason || 'Sync paused due to conflicts.');
+        }
+      } catch (err) {
+        notifyError(err);
+      }
+    },
+    [actorIdentity, refreshAll, notify, pushToast, notifyError]
+  );
+
+  const handleChangeSyncMode = useCallback(
+    async (branchId: string, mode: SyncMode) => {
+      try {
+        await api.setSyncMode(branchId, mode, actorIdentity);
+        await refreshAll();
+        notify(`Sync mode updated to "${mode}".`);
+      } catch (err) {
+        notifyError(err);
+      }
+    },
+    [actorIdentity, refreshAll, notify, notifyError]
+  );
+
+  const handleRollback = useCallback(
+    async (branchId: string, checkpointId: string, rationale?: string) => {
+      try {
+        await api.rollbackBranch(branchId, {
+          targetCheckpointId: checkpointId,
+          actorIdentity,
+          rationale: rationale?.trim() || 'Rollback from Neuron Link Explorer',
+        });
+        await refreshAll();
+        notify('Branch rolled back to selected checkpoint.');
+      } catch (err) {
+        notifyError(err);
+        throw err;
+      }
+    },
+    [actorIdentity, refreshAll, notify, notifyError]
+  );
+
+  const handleOpenDiff = useCallback(
+    async (branchId: string) => {
+      try {
+        const { diff } = await api.getDiff(branchId);
+        setDiffReport(diff);
+      } catch (err) {
+        notifyError(err);
+      }
+    },
+    [notifyError]
+  );
+
+  const handleMerge = useCallback(
+    async (rationale: string, selections: SelectiveMergeSelection[]) => {
+      if (!diffReport) return;
+      const res = await api.selectiveMerge(diffReport.target_branch_id, {
+        actorIdentity,
+        commitRationale: rationale,
+        selections,
+      });
+      setDiffReport(null);
+      notifyWarnings(res.warnings);
+      await refreshAll();
+      notify(
+        `Selective Merge complete: Main Brain updated to ${res.new_version} (${res.merged_topics.length} merged).`
+      );
+    },
+    [diffReport, actorIdentity, refreshAll, notify, notifyWarnings]
+  );
+
+  const handleActorIdentityChange = useCallback((next: string) => {
+    const cleaned = next.trim() || 'local-user';
+    setActorIdentity(cleaned);
+    setSavedActorIdentity(cleaned);
+  }, []);
+
+  const handleTokenUpdated = useCallback(async () => {
+    setHasToken(Boolean(getApiToken()));
+    setAuthError(false);
+    await checkHealth();
+    await loadOverview(activeRepoIdRef.current ?? undefined);
+  }, [checkHealth, loadOverview]);
+
+  const handleInlineTokenSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inlineToken.trim() || savingToken) return;
+    setSavingToken(true);
+    try {
+      setApiToken(inlineToken.trim());
+      setInlineToken('');
+      setHasToken(true);
+      setAuthError(false);
+      setOnboardingError(null);
+      await checkHealth();
+      await loadOverview();
+      notify('API token saved and authenticated.');
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setSavingToken(false);
+    }
+  };
+
+  const handleTestConnection = useCallback(async () => {
+    await checkHealth();
+    try {
+      await api.listRepositories();
+      setAuthError(false);
+      notify('Connected to local MUM server.');
+    } catch (err) {
+      notifyError(err);
+    }
+  }, [checkHealth, notify, notifyError]);
+
+  const handleGlobalSearchSubmit = useCallback((q: string) => {
+    setGlobalSearchQuery(q);
+    setActiveNav('memories');
+  }, []);
+
+  const serverEndpoint = useMemo(() => {
+    try {
+      return window.location.host || '127.0.0.1:4321';
+    } catch {
+      return '127.0.0.1:4321';
+    }
+  }, []);
+
+  const mainBranch = useMemo(
+    () => overview?.branches.find((b) => b.is_main) ?? null,
+    [overview]
+  );
+
+  const mainCheckpoints = useMemo(() => {
+    if (!overview || !mainBranch) return [];
+    return overview.checkpoints.filter((cp) => cp.branch_id === mainBranch.id);
+  }, [overview, mainBranch]);
+
+  const sidebarMetrics = useMemo(() => {
+    const baseCount = mainBranch?.effective_memory_count ?? 0;
+    const variantExtra =
+      overview?.branches
+        .filter((b) => !b.is_main)
+        .reduce((sum, b) => sum + b.delta_memory_count + b.uncommitted_count, 0) ?? 0;
+    const totalMemories = baseCount + variantExtra;
+    const estimatedBytes = memories.reduce((sum, m) => sum + estimateBytes(m.content), 0);
+    return { totalMemories, estimatedBytes };
+  }, [overview, mainBranch, memories]);
+
+  // Loading state
   if (!reposLoaded) {
     return (
       <div className="empty-shell">
-        <div style={{ color: 'var(--text-secondary)' }}>
-          Connecting to Brain Branch Explorer engine...
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+          <div className="empty-icon" aria-hidden="true">
+            <BrainCircuit size={24} strokeWidth={1.75} />
+          </div>
+          <p className="body-sm text-secondary">Connecting to MUM Neuron Link engine...</p>
         </div>
       </div>
     );
   }
 
+  // Unauthenticated cold-start screen
+  if (!overview && authError) {
+    return (
+      <div className="empty-shell">
+        <main id="main-content" className="empty-card">
+          <div className="empty-icon" aria-hidden="true">
+            <KeyRound size={24} strokeWidth={1.75} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <h1 className="headline-lg">Sign in to Local MUM Server</h1>
+            <p className="body-sm text-secondary">
+              This MUM instance requires a Bearer API token. Run <code className="mono-sm">mum token</code> in your
+              terminal or open the printed sign-in link to authenticate.
+            </p>
+          </div>
+
+          <form onSubmit={handleInlineTokenSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="field">
+              <label htmlFor="cold-start-token" className="field-label">
+                API Token (BRAIN_API_TOKEN)
+              </label>
+              <input
+                id="cold-start-token"
+                type="password"
+                className="input mono-sm"
+                autoFocus
+                placeholder="Paste your local API token..."
+                value={inlineToken}
+                onChange={(e) => setInlineToken(e.target.value)}
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={!inlineToken.trim() || savingToken}
+            >
+              <KeyRound size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>{savingToken ? 'Authenticating...' : 'Save Token & Connect'}</span>
+            </button>
+          </form>
+        </main>
+      </div>
+    );
+  }
+
+  // First-run empty state (zero repositories — zero demo data!)
   if (!overview) {
     return (
       <div className="empty-shell">
-        <div className="empty-card">
-          <div className="empty-icon">
-            <Database size={22} color="#38bdf8" />
+        <main id="main-content" className="empty-card">
+          <div className="empty-icon" aria-hidden="true">
+            <BrainCircuit size={24} strokeWidth={1.75} />
           </div>
-          <h1>Start your first Main Brain</h1>
-          <p>
-            MUM starts empty — no demo data, no branches. Create a Main Brain to initialize a
-            new repository.
-          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h1 className="headline-lg">Create Your First Main Brain</h1>
+              <span className="badge badge-primary">MUM</span>
+            </div>
+            <p className="body-sm text-secondary">
+              MUM starts clean — no demo data, no preset branches. Initialize a protected Main Brain
+              repository to begin linking AI contexts.
+            </p>
+          </div>
 
-          {errorMsg && (
-            <div className="empty-error">
-              <AlertTriangle size={14} style={{ flexShrink: 0 }} />
-              <span>{errorMsg}</span>
+          {onboardingError && (
+            <div className="banner banner-danger" role="alert">
+              <AlertTriangle size={15} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <span>{onboardingError}</span>
             </div>
           )}
 
-          <form onSubmit={handleCreateRepository} className="empty-form">
-            <div className="empty-field">
-              <label htmlFor="repo-name">Name</label>
+          <form onSubmit={handleFirstRunCreate} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="field">
+              <label htmlFor="first-repo-name" className="field-label">
+                Main Brain Name
+              </label>
               <input
-                id="repo-name"
+                id="first-repo-name"
+                className="input"
                 autoFocus
                 placeholder="e.g. Project Nebula"
                 maxLength={200}
@@ -355,589 +561,259 @@ export const App: React.FC = () => {
                 required
               />
             </div>
-            <div className="empty-field">
-              <label htmlFor="repo-description">Description (optional)</label>
+            <div className="field">
+              <label htmlFor="first-repo-description" className="field-label">
+                Description (optional)
+              </label>
               <textarea
-                id="repo-description"
+                id="first-repo-description"
+                className="textarea"
                 rows={3}
                 maxLength={4000}
-                placeholder="What is this knowledge repository for?"
+                placeholder="What shared project knowledge will this Main Brain govern?"
                 value={newRepoDescription}
                 onChange={(e) => setNewRepoDescription(e.target.value)}
               />
             </div>
             <button
               type="submit"
-              className="primary"
+              className="btn btn-primary btn-block"
               disabled={!newRepoName.trim() || creatingRepo}
             >
-              <Plus size={14} />
-              {creatingRepo ? 'Creating...' : 'Create Main Brain'}
+              <Plus size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{creatingRepo ? 'Initializing Main Brain...' : 'Create Main Brain'}</span>
             </button>
           </form>
 
-          <div className="empty-hint">
-            <GitBranch size={13} style={{ flexShrink: 0 }} />
+          <div className="banner banner-info">
+            <GitBranch size={15} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
             <span>
-              Creating a Main Brain also creates its protected <strong>Main Brain</strong> branch.
-              AI Variants can be added later.
+              Creating a Main Brain initializes its protected root branch (<code className="mono-xs">v1.0</code>).
+              You can branch AI Variants for Claude, ChatGPT, Gemini, or Ollama next.
             </span>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
 
-  const activeVariantsCount = overview.branches.filter((b) => !b.is_main).length;
+  const activeViewNode = (() => {
+    switch (activeNav) {
+      case 'explorer':
+        return (
+          <ExplorerView
+            overview={overview}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={setSelectedBranchId}
+            memories={memories}
+            workingChanges={workingChanges}
+            actorIdentity={actorIdentity}
+            onOpenNewBranch={() => setShowNewBranchModal(true)}
+            onOpenDiff={handleOpenDiff}
+            onSyncBranch={handleSyncBranch}
+            onChangeSyncMode={handleChangeSyncMode}
+            onRollback={handleRollback}
+            onStageQuickMemory={handleStageQuickMemory}
+            onNavigate={setActiveNav}
+          />
+        );
+      case 'memories':
+        return (
+          <MemoriesView
+            overview={overview}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={setSelectedBranchId}
+            memories={memories}
+            workingChanges={workingChanges}
+            globalSearchQuery={globalSearchQuery}
+            onGlobalSearchChange={setGlobalSearchQuery}
+            actorIdentity={actorIdentity}
+            onRefresh={refreshAll}
+            onOpenDiff={handleOpenDiff}
+            onOpenNewBranch={() => setShowNewBranchModal(true)}
+            onNotify={notify}
+            onError={notifyError}
+          />
+        );
+      case 'checkpoints':
+        return (
+          <CheckpointsView
+            overview={overview}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={setSelectedBranchId}
+            actorIdentity={actorIdentity}
+            onRollback={handleRollback}
+            onOpenDiff={handleOpenDiff}
+            onNavigate={setActiveNav}
+          />
+        );
+      case 'audit':
+        return (
+          <AuditTrailView
+            overview={overview}
+            selectedBranchId={selectedBranchId}
+            onError={notifyError}
+          />
+        );
+      case 'mcp':
+        return (
+          <McpConnectionsView
+            overview={overview}
+            serverEndpoint={serverEndpoint}
+            serverHealthy={serverHealthy}
+            onTestConnection={handleTestConnection}
+          />
+        );
+      case 'settings':
+        return (
+          <SettingsView
+            overview={overview}
+            repositories={repositories}
+            serverEndpoint={serverEndpoint}
+            serverHealthy={serverHealthy}
+            actorIdentity={actorIdentity}
+            onActorIdentityChange={handleActorIdentityChange}
+            onTokenUpdated={handleTokenUpdated}
+            onOpenNewRepo={() => setShowNewRepoModal(true)}
+            onNotify={notify}
+            onError={notifyError}
+          />
+        );
+    }
+  })();
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Database size={18} color="#38bdf8" />
-          <span style={{ fontWeight: 700, letterSpacing: '0.02em', fontSize: 14 }}>
-            BRAIN BRANCH EXPLORER
-          </span>
-          <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-            ONE BRAIN. MANY AI BRAINS.
-          </span>
-          <span className="tag main mono">
-            {overview.repository.name} · {overview.repository.current_version}
-          </span>
-          <span className="tag">{activeVariantsCount} AI Variants</span>
-        </div>
+      <a href="#main-content" className="skip-link visually-hidden">
+        Skip to main content
+      </a>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {statusMsg && (
-            <span style={{ fontSize: 12, color: '#86efac' }}>{statusMsg}</span>
-          )}
-          {errorMsg && (
-            <span style={{ fontSize: 12, color: '#fca5a5' }}>{errorMsg}</span>
-          )}
-          <button onClick={refreshAll}>
-            <RefreshCw size={13} /> Refresh
-          </button>
-          <button className="primary" onClick={() => setShowNewBranch(true)}>
-            <Plus size={14} /> New AI Variant
-          </button>
-        </div>
-      </header>
+      <Sidebar
+        activeNav={activeNav}
+        onSelectNav={setActiveNav}
+        repositories={repositories}
+        activeRepository={overview.repository}
+        onSelectRepository={handleSelectRepository}
+        onOpenNewRepo={() => setShowNewRepoModal(true)}
+        totalMemories={sidebarMetrics.totalMemories}
+        estimatedBytes={sidebarMetrics.estimatedBytes}
+        serverHealthy={serverHealthy}
+        serverEndpoint={serverEndpoint}
+      />
 
-      <div className="workspace-grid">
-        {/* LEFT SIDEBAR: Branches & Locks */}
-        <aside className="sidebar">
-          <div>
-            <div className="section-title">
-              <span>Main Brain & AI Variants</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {overview.branches.map((branch) => {
-                const isSelected = branch.id === selectedBranchId;
-                return (
-                  <button
-                    key={branch.id}
-                    className={`branch-item ${isSelected ? 'active' : ''}`}
-                    onClick={() => setSelectedBranchId(branch.id)}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        width: '100%',
-                      }}
-                    >
-                      <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                        {branch.name}
-                      </span>
-                      {branch.is_main ? (
-                        <span className="tag main">Protected</span>
-                      ) : (
-                        <span className="tag">{branch.sync_mode}</span>
-                      )}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--text-muted)',
-                        display: 'flex',
-                        gap: 8,
-                      }}
-                    >
-                      <span>{branch.effective_memory_count} memories</span>
-                      {!branch.is_main && (
-                        <span>· +{branch.delta_memory_count} delta</span>
-                      )}
-                      {branch.uncommitted_count > 0 && (
-                        <span style={{ color: '#86efac' }}>
-                          · {branch.uncommitted_count} staged
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <div className="section-title">
-              <span>Memory Edit Locks ({overview.locks.length})</span>
-            </div>
-            {overview.locks.length === 0 ? (
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                No active topic locks.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {overview.locks.map((lock) => {
-                  const holder = overview.branches.find(
-                    (b) => b.id === lock.locked_by_branch_id
-                  );
-                  return (
-                    <div key={lock.id} className="panel-card" style={{ padding: 9 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
-                          {lock.topic_key}
-                        </span>
-                        <Lock size={12} color="#ef4444" />
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
-                        Locked by {holder?.name ?? lock.locked_by_actor}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </aside>
-
-        {/* CENTER PANE: Branch Graph + Memories / Audit */}
-        <main className="center-pane">
-          <BranchGraph
-            branches={overview.branches}
-            checkpoints={overview.checkpoints}
-            selectedBranchId={selectedBranchId}
-            onSelectBranch={setSelectedBranchId}
-            onRollback={handleRollback}
-          />
-
-          <div className="panel-card" style={{ flex: 1 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 12,
-                gap: 12,
-              }}
-            >
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  className={activeTab === 'memories' ? 'primary' : ''}
-                  onClick={() => setActiveTab('memories')}
-                >
-                  <GitBranch size={13} /> Effective Memory (Base + Delta)
-                </button>
-                <button
-                  className={activeTab === 'audit' ? 'primary' : ''}
-                  onClick={() => setActiveTab('audit')}
-                >
-                  <History size={13} /> Audit Trail ({overview.audit_logs.length})
-                </button>
-              </div>
-
-              {activeTab === 'memories' && (
-                <input
-                  style={{ width: 230 }}
-                  placeholder="Filter by topic_key..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              )}
-            </div>
-
-            {activeTab === 'memories' ? (
-              <table className="memory-table">
-                <thead>
-                  <tr>
-                    <th>Topic Key</th>
-                    <th>Layer</th>
-                    <th>Content</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredMemories.map((mem) => {
-                    const lock = overview.locks.find(
-                      (l) => l.topic_key === mem.topic_key
-                    );
-                    const layerClass =
-                      mem.source_layer === 'working_context'
-                        ? 'working'
-                        : mem.source_layer === 'delta'
-                          ? 'delta'
-                          : 'main';
-                    return (
-                      <tr key={mem.topic_key}>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <span className="mono" style={{ fontWeight: 600 }}>
-                              {mem.topic_key}
-                            </span>
-                            {lock && (
-                              <span title={lock.reason} style={{ display: 'inline-flex' }}>
-                                <Lock size={12} color="#ef4444" />
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                            {mem.actor_identity}
-                          </div>
-                        </td>
-                        <td>
-                          <span className={`tag ${layerClass}`}>
-                            {mem.source_layer === 'working_context'
-                              ? `staged (${mem.working_operation})`
-                              : mem.source_layer}
-                          </span>
-                        </td>
-                        <td>
-                          <pre className="json-view">{formatContent(mem.content)}</pre>
-                        </td>
-                        <td>
-                          {selectedBranch && !selectedBranch.is_main && (
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button
-                                onClick={() => {
-                                  setStageTopic(mem.topic_key);
-                                  setStageOp('Update');
-                                  setStageContent(formatContent(mem.content));
-                                }}
-                                title="Load into AI Working Context for editing"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                onClick={() => handleToggleLock(mem.topic_key)}
-                                title={
-                                  lock ? 'Release Memory Edit Lock' : 'Acquire Memory Edit Lock'
-                                }
-                              >
-                                {lock ? <Unlock size={12} /> : <Lock size={12} />}
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            ) : (
-              <table className="memory-table">
-                <thead>
-                  <tr>
-                    <th>Action</th>
-                    <th>Actor & Origin</th>
-                    <th>Rationale</th>
-                    <th>Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.audit_logs.map((log) => (
-                    <tr key={log.id}>
-                      <td>
-                        <span className="tag mono">{log.action_type}</span>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{log.actor_identity}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          {log.source_origin}
-                        </div>
-                      </td>
-                      <td>{log.rationale}</td>
-                      <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        {new Date(log.created_at).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </main>
-
-        {/* RIGHT PANE: AI Working Context & Sync / Merge Controls */}
-        <aside className="right-pane">
-          {selectedBranch && (
-            <>
-              <div className="panel-card">
-                <div className="section-title">
-                  <span>Selected Branch</span>
-                </div>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>{selectedBranch.name}</div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {selectedBranch.role_description}
-                </div>
-
-                {selectedBranch.is_main ? (
-                  <div
-                    style={{
-                      marginTop: 10,
-                      padding: 9,
-                      borderRadius: 6,
-                      background: '#0c2233',
-                      border: '1px solid #0369a1',
-                      display: 'flex',
-                      gap: 8,
-                      fontSize: 11.5,
-                      color: '#bae6fd',
-                    }}
-                  >
-                    <Shield size={16} style={{ flexShrink: 0 }} />
-                    <span>
-                      Protected Main Brain: direct edits are forbidden. Switch to an AI
-                      Variant to stage, checkpoint, diff, and selectively merge.
-                    </span>
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      marginTop: 12,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                    }}
-                  >
-                    <button className="primary" onClick={handleOpenDiff}>
-                      <GitMerge size={14} /> Open Brain Diff Viewer & Merge
-                    </button>
-
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <select
-                        style={{ flex: 1 }}
-                        value={selectedBranch.sync_mode}
-                        onChange={(e) => handleSyncModeChange(e.target.value as SyncMode)}
-                      >
-                        <option value="Follow Main">Follow Main</option>
-                        <option value="Pinned Snapshot">Pinned Snapshot</option>
-                        <option value="Manual Sync">Manual Sync</option>
-                      </select>
-                      <button onClick={handleManualSync}>Sync Main</button>
-                    </div>
-
-                    {selectedBranch.pending_sync_conflicts && (
-                      <div
-                        style={{
-                          padding: 8,
-                          borderRadius: 6,
-                          background: '#2c0f12',
-                          border: '1px solid #b91c1c',
-                          fontSize: 11.5,
-                          color: '#fca5a5',
-                          display: 'flex',
-                          gap: 6,
-                        }}
-                      >
-                        <AlertTriangle size={14} style={{ flexShrink: 0 }} />
-                        <span>
-                          Held sync conflicts: {selectedBranch.pending_sync_conflicts}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {!selectedBranch.is_main && (
-                <>
-                  <form className="panel-card" onSubmit={handleStage}>
-                    <div className="section-title">
-                      <span>AI Working Context — Stage Mutation</span>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <input
-                          style={{ flex: 1 }}
-                          className="mono"
-                          placeholder="topic_key (e.g. physics_engine)"
-                          value={stageTopic}
-                          onChange={(e) => setStageTopic(e.target.value)}
-                          required
-                        />
-                        <select
-                          value={stageOp}
-                          onChange={(e) =>
-                            setStageOp(e.target.value as 'Add' | 'Update' | 'Delete')
-                          }
-                        >
-                          <option value="Add">Add</option>
-                          <option value="Update">Update</option>
-                          <option value="Delete">Archive</option>
-                        </select>
-                      </div>
-
-                      {stageOp !== 'Delete' && (
-                        <textarea
-                          rows={4}
-                          className="mono"
-                          placeholder='JSON or text fact (e.g. {"engine": "Jolt"})'
-                          value={stageContent}
-                          onChange={(e) => setStageContent(e.target.value)}
-                          required
-                        />
-                      )}
-
-                      <input
-                        placeholder="Mutation rationale..."
-                        value={stageRationale}
-                        onChange={(e) => setStageRationale(e.target.value)}
-                      />
-
-                      <button type="submit">Stage in Working Context</button>
-                    </div>
-                  </form>
-
-                  <div className="panel-card">
-                    <div className="section-title">
-                      <span>Uncommitted Changes ({workingChanges.length})</span>
-                    </div>
-                    {workingChanges.length === 0 ? (
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        Working context is clean.
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {workingChanges.map((wc) => (
-                          <div
-                            key={wc.id}
-                            style={{
-                              background: 'var(--bg-canvas)',
-                              border: '1px solid var(--border-subtle)',
-                              borderRadius: 6,
-                              padding: 8,
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                              }}
-                            >
-                              <span className="mono" style={{ fontWeight: 600 }}>
-                                {wc.topic_key}
-                              </span>
-                              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                                <span className="tag working">{wc.operation}</span>
-                                <button
-                                  onClick={async () => {
-                                    await api.unstageChange(selectedBranch.id, wc.topic_key);
-                                    await refreshAll();
-                                  }}
-                                  title="Unstage"
-                                >
-                                  <Trash2 size={11} />
-                                </button>
-                              </div>
-                            </div>
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: 'var(--text-muted)',
-                                marginTop: 4,
-                              }}
-                            >
-                              {wc.rationale}
-                            </div>
-                          </div>
-                        ))}
-
-                        <form
-                          onSubmit={handleCommit}
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                            marginTop: 4,
-                          }}
-                        >
-                          <input
-                            placeholder="Checkpoint rationale..."
-                            value={commitRationale}
-                            onChange={(e) => setCommitRationale(e.target.value)}
-                            required
-                          />
-                          <button type="submit" className="success">
-                            Commit Memory Checkpoint
-                          </button>
-                        </form>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-            </>
-          )}
-        </aside>
-      </div>
-
-      {diffReport && (
-        <DiffViewerModal
-          diff={diffReport}
-          onClose={() => setDiffReport(null)}
-          onMerge={handleMerge}
+      <div className="app-main-col">
+        <TopBar
+          searchQuery={globalSearchQuery}
+          onSearchChange={setGlobalSearchQuery}
+          onSearchSubmit={handleGlobalSearchSubmit}
+          repositories={repositories}
+          activeRepository={overview.repository}
+          onSelectRepository={handleSelectRepository}
+          onOpenNewRepo={() => setShowNewRepoModal(true)}
+          onOpenNewBranch={() => setShowNewBranchModal(true)}
+          onRefresh={refreshAll}
+          refreshing={refreshing}
+          authError={authError}
+          hasToken={hasToken}
+          onOpenSettings={() => setActiveNav('settings')}
+          actorIdentity={actorIdentity}
         />
-      )}
 
-      {showNewBranch && (
-        <div className="modal-backdrop">
-          <form
-            className="modal-panel"
-            style={{ width: 420 }}
-            onSubmit={handleCreateBranch}
-          >
-            <div className="modal-header">
-              <span style={{ fontWeight: 600 }}>Create AI Variant (Branch)</span>
-              <button type="button" onClick={() => setShowNewBranch(false)}>
-                Close
-              </button>
+        {authError && (
+          <div className="auth-banner" role="alert">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ShieldAlert size={16} strokeWidth={1.75} style={{ color: 'var(--danger)', flexShrink: 0 }} aria-hidden="true" />
+              <span className="body-sm">
+                Authentication required (401). Paste token from <code className="mono-xs">mum token</code>:
+              </span>
             </div>
-            <div className="modal-body">
+            <form className="auth-banner-form" onSubmit={handleInlineTokenSubmit}>
+              <label htmlFor="inline-auth-token" className="visually-hidden">
+                API Token
+              </label>
               <input
-                placeholder="Branch name (e.g. Security AI)"
-                value={newBranchName}
-                onChange={(e) => setNewBranchName(e.target.value)}
+                id="inline-auth-token"
+                type="password"
+                className="input mono-xs"
+                style={{ width: 220, padding: '5px 10px' }}
+                placeholder="Paste BRAIN_API_TOKEN..."
+                value={inlineToken}
+                onChange={(e) => setInlineToken(e.target.value)}
                 required
               />
-              <input
-                placeholder="Specialist role description"
-                value={newBranchRole}
-                onChange={(e) => setNewBranchRole(e.target.value)}
-              />
-              <select
-                value={newBranchSync}
-                onChange={(e) => setNewBranchSync(e.target.value as SyncMode)}
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={!inlineToken.trim() || savingToken}
               >
-                <option value="Follow Main">Follow Main</option>
-                <option value="Pinned Snapshot">Pinned Snapshot</option>
-                <option value="Manual Sync">Manual Sync</option>
-              </select>
-              <button type="submit" className="primary">
-                Create AI Variant
+                {savingToken ? 'Retrying...' : 'Save & Retry'}
               </button>
+            </form>
+          </div>
+        )}
+
+        {activeNav === 'explorer' ? (
+          <div className="app-content">{activeViewNode}</div>
+        ) : (
+          <main id="main-content" className="app-content">
+            {activeViewNode}
+          </main>
+        )}
+      </div>
+
+      <DiffViewerModal
+        diff={diffReport}
+        onClose={() => setDiffReport(null)}
+        onMerge={handleMerge}
+      />
+
+      <CreateMainBrainModal
+        open={showNewRepoModal}
+        onClose={() => setShowNewRepoModal(false)}
+        onCreate={handleCreateMainBrain}
+      />
+
+      <CreateBranchModal
+        open={showNewBranchModal}
+        mainCheckpoints={mainCheckpoints}
+        onClose={() => setShowNewBranchModal(false)}
+        onCreate={handleCreateBranch}
+      />
+
+      <div className="toast-region" aria-live="polite" aria-relevant="additions removals">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`toast toast--${toast.tone}`}
+            role={toast.tone === 'danger' ? 'alert' : 'status'}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              {toast.tone === 'success' && (
+                <CheckCircle2 size={16} strokeWidth={1.75} style={{ color: 'var(--success)', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              )}
+              {toast.tone === 'warning' && (
+                <AlertTriangle size={16} strokeWidth={1.75} style={{ color: 'var(--warning)', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              )}
+              {toast.tone === 'danger' && (
+                <ShieldAlert size={16} strokeWidth={1.75} style={{ color: 'var(--danger)', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              )}
+              {toast.tone === 'info' && (
+                <Info size={16} strokeWidth={1.75} style={{ color: 'var(--connection)', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              )}
+              <span>{toast.message}</span>
             </div>
-          </form>
-        </div>
-      )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              style={{ width: 24, height: 24 }}
+              aria-label="Dismiss notification"
+              onClick={() => dismissToast(toast.id)}
+            >
+              <X size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
